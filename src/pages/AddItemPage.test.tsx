@@ -29,6 +29,7 @@ describe('AddItemPage', () => {
     );
 
     expect(screen.getByText(/Campus Safety Rule — Prohibited Items/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Included Accessories Checklist/i)).not.toBeInTheDocument();
 
     const titleInput = screen.getByLabelText(/Item Title/i);
     await user.type(titleInput, 'Paracetamol medicine');

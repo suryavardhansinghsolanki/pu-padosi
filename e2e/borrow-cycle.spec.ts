@@ -743,7 +743,7 @@ test.describe('PU Padosi Hardening & End-to-End Borrow Cycle', () => {
     await borrowerCtx.close();
   });
 
-  test('supports lender_attested pickup fallback with accessories checklist & borrower confirmation', async ({
+  test('supports lender_attested pickup fallback & borrower confirmation', async ({
     browser,
   }) => {
     const world = createMockSupabaseWorld();
@@ -758,11 +758,9 @@ test.describe('PU Padosi Hardening & End-to-End Borrow Cycle', () => {
     await loginAndOnboardUser(lenderPage, 'lender.test@poornima.edu.in', '123456', 'Test Lender');
     await lenderPage.goto('/add');
     await lenderPage.getByLabel(/Item Title/i).fill('Multimeter Kit');
-    await lenderPage.getByLabel(/Included Accessories Checklist/i).fill('Test Probes');
-    await lenderPage.getByRole('button', { name: /\+ Add/i }).click();
     await lenderPage.getByLabel(/Description/i).fill('Digital multimeter with probes in clean working condition.');
     await lenderPage.getByRole('button', { name: /Post Resource/i }).click();
-    await expect(lenderPage.getByText('✓ Test Probes')).toBeVisible();
+    await expect(lenderPage).toHaveURL(/\/item\//);
 
     await loginAndOnboardUser(borrowerPage, 'borrower.test@poornima.edu.in', '654321', 'Test Borrower');
     await borrowerPage.goto('/explore');
@@ -776,7 +774,6 @@ test.describe('PU Padosi Hardening & End-to-End Borrow Cycle', () => {
 
     await lenderPage.getByLabel(/Full item overview photo/i).check();
     await lenderPage.getByLabel(/Close-up of condition/i).check();
-    await lenderPage.getByLabel('Test Probes').check();
     await lenderPage.locator('input[type="file"]').setInputFiles({
       name: 'fallback-lender.png',
       mimeType: 'image/png',
@@ -788,7 +785,6 @@ test.describe('PU Padosi Hardening & End-to-End Borrow Cycle', () => {
 
     await borrowerPage.reload();
     await expect(borrowerPage.getByText(/Method: lender_attested/i).first()).toBeVisible();
-    await borrowerPage.locator('section', { hasText: 'Awaiting Confirmation' }).getByLabel('Test Probes').check();
     await borrowerPage.getByRole('button', { name: /Confirm I Received Item/i }).click();
     await expect(borrowerPage.getByText(/borrower_tap/i)).toBeVisible();
 

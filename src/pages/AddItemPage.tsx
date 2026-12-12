@@ -20,7 +20,6 @@ import {
   createListing,
   createListingSchema,
   DURATION_PRESETS,
-  normalizeAccessories,
 } from '../lib/listings';
 import { findProhibitedItemMatch, PROHIBITED_ITEM_RULES } from '../lib/prohibitedItems';
 import { toDateTimeLocalValue } from '../lib/requests';
@@ -63,8 +62,6 @@ export function AddItemPage() {
   );
 
   const [description, setDescription] = useState('');
-  const [accessories, setAccessories] = useState<string[]>([]);
-  const [accessoryDraft, setAccessoryDraft] = useState('');
   const [photos, setPhotos] = useState<SelectedPhoto[]>([]);
 
   const [compressing, setCompressing] = useState(false);
@@ -183,11 +180,6 @@ export function AddItemPage() {
     const parsedEstimatedValue =
       estimatedValueText.trim().length > 0 ? Number(estimatedValueText.trim()) : null;
 
-    const pendingAcc = accessoryDraft.trim();
-    const combinedAccessories = pendingAcc
-      ? normalizeAccessories([...accessories, pendingAcc])
-      : accessories;
-
     const parsed = createListingSchema.safeParse({
       title,
       category,
@@ -202,7 +194,6 @@ export function AddItemPage() {
       maxDurationHours: isLifetimeMode ? null : maxDurationHours,
       availableUntil: !isLifetimeMode && durationType === 'custom_date' ? availableUntil : null,
       description,
-      accessories: combinedAccessories,
     });
 
     if (!parsed.success) {
@@ -596,69 +587,6 @@ export function AddItemPage() {
                   </div>
                 )}
               </>
-            )}
-          </div>
-
-          {/* Optional Included Accessories Checklist */}
-          <div>
-            <label htmlFor="accessory-input" className="block text-xs font-semibold text-slate-700">
-              Included Accessories Checklist (Optional)
-            </label>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              Add parts both students should verify at pickup &amp; return (e.g., Charger, Cover, Cable).
-            </p>
-            <div className="mt-1.5 flex gap-2">
-              <input
-                id="accessory-input"
-                type="text"
-                maxLength={50}
-                value={accessoryDraft}
-                onChange={(e) => setAccessoryDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    if (accessoryDraft.trim().length >= 2) {
-                      setAccessories((prev) => normalizeAccessories([...prev, accessoryDraft]));
-                      setAccessoryDraft('');
-                    }
-                  }
-                }}
-                placeholder="e.g., Original Charger, Protective Case"
-                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-pu-navy focus:outline-none"
-              />
-              <button
-                type="button"
-                disabled={accessoryDraft.trim().length < 2 || accessories.length >= 12}
-                onClick={() => {
-                  setAccessories((prev) => normalizeAccessories([...prev, accessoryDraft]));
-                  setAccessoryDraft('');
-                }}
-                className="rounded-xl border border-pu-navy bg-pu-navy-soft px-3.5 py-2 text-xs font-bold text-pu-navy hover:bg-pu-navy hover:text-white disabled:opacity-40"
-              >
-                + Add
-              </button>
-            </div>
-            {accessories.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {accessories.map((acc) => (
-                  <span
-                    key={acc}
-                    className="inline-flex items-center gap-1 rounded-full bg-pu-navy-soft px-2.5 py-1 text-[11px] font-semibold text-pu-navy"
-                  >
-                    {acc}
-                    <button
-                      type="button"
-                      aria-label={`Remove accessory ${acc}`}
-                      onClick={() =>
-                        setAccessories((prev) => prev.filter((item) => item !== acc))
-                      }
-                      className="ml-0.5 text-slate-500 hover:text-red-700"
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-              </div>
             )}
           </div>
 
