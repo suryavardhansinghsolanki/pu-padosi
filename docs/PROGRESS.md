@@ -1,9 +1,9 @@
 # PU Padosi — Build Progress & Handoff Tracker
 
 **Last Updated:** 2026-12-12  
-**Active Audit Branch:** `audit/pre-deploy` (`main` untouched at `15de8b8`)  
-**Current Completed Phase:** **Accountability Phase 2 + Pre-Deploy Audit Fixes (Batch 1 Complete)**  
-**Current Next Phase:** **Complete Remaining Pre-Deploy Audit Items (`docs/PRE_DEPLOY_AUDIT_HANDOFF.md`), Accountability Phases 3–7 (if scoped before launch), and Phase 9 – Production Deploy**
+**Active Branch:** `main` (`https://github.com/suryavardhansinghsolanki/pu-padosi.git`, Vercel Production auto-deploy)  
+**Current Completed Phase:** **Accountability Phases 1–2 + Pre-Deploy Security/Bug/Perf Audit (Code & Config Complete)**  
+**Current Remaining Step:** **Apply `0014_pre_deploy_security_perf_fixes.sql` in Supabase SQL Editor & finish `pupadosi.com` DNS / Resend SPF+DKIM**
 
 ---
 
@@ -110,11 +110,16 @@ See [PRE_DEPLOY_AUDIT_HANDOFF.md](./PRE_DEPLOY_AUDIT_HANDOFF.md) for the full is
   - [x] Fixed `RequestDetailPage` Realtime re-subscribe loop, synchronous double-submit guards in `ChatPage`/`RequestDetailPage`/`QrHandoverPanel`, `!user` loading locks, and `ListingCard` explicit `width`/`height` + cover-only signed URL optimization in `fetchListings` (`8fd2bf2`)
   - [x] Created migration `supabase/migrations/0014_pre_deploy_security_perf_fixes.sql` (`security_invoker` `public_profiles` view, `SET search_path = public`, `(select auth.uid())` InitPlan RLS policies, composite/partial indexes, full `delete_my_account()` photo/chat scrub) + updated `src/lib/account.ts` + extended `scripts/verify-rls.mjs` (`e9c6a8b`)
   - [x] Verified after final code edit: `npm run lint`, `npm run typecheck`, `npm test` (26 files / 66 tests passed), `npm run build`, and `npm run security:audit` (83 src / 8 bundle files passed)
-- [ ] **Remaining Audit Steps (See `docs/PRE_DEPLOY_AUDIT_HANDOFF.md`)**
-  - [ ] Review and apply `supabase/migrations/0014_pre_deploy_security_perf_fixes.sql` in Supabase SQL Editor, then re-check Security & Performance Advisors
-  - [ ] Add `vercel.json` (SPA fallback + CSP, HSTS, X-Frame-Options, Referrer-Policy, `Permissions-Policy: camera=(self)`)
-  - [ ] Route-level `React.lazy` code-splitting in `src/App.tsx` (bring main chunk `< 500 kB`) + PWA `NetworkOnly` rule for Supabase APIs in `vite.config.ts`
-  - [ ] Run `npm audit --omit=dev`, `npm run verify:rls`, `npm run test:e2e`, and Mobile Lighthouse check before Phase 9 deploy
+  - [x] **Batch 2 Security, Performance & Verification Fixes (Committed & Pushed to `main`)**
+  - [x] Upgraded `vercel.json` with strict CSP, HSTS, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy: camera=(self)`, immutable `/assets/` cache, and `no-cache` for Service Worker files
+  - [x] Implemented route-level `React.lazy` + `Suspense` code splitting in `src/App.tsx` (reducing main bundle chunk from `587.75 kB` / `162.84 kB` gzip to `304.80 kB` / `90.82 kB` gzip with zero Vite chunk warnings)
+  - [x] Configured `vite.config.ts` Workbox `runtimeCaching` with `NetworkOnly` for `https://*.supabase.co/**` and non-precache cache purge on logout in `src/contexts/AuthContext.tsx`
+  - [x] Eliminated non-failing `act(...)` stderr warning in `src/App.test.tsx`; stabilized `playwright.config.ts` (`workers: 1`, `timeout: 90_000`) — all **8/8** Playwright 2-user E2E tests (Desktop Chrome + Mobile Pixel 7) pass
+  - [x] Ran `npm audit --omit=dev` (1 high advisory on `zod <4.6.6`, major breaking v4 upgrade documented) and mobile Web Vitals probe on built `dist/` (`/` LCP `976 ms`, CLS `0`; `/login` LCP `440 ms`, CLS `0`)
+- [ ] **Manual Dashboard / DNS Steps Still Required on Live Accounts**
+  - [ ] Apply `supabase/migrations/0014_pre_deploy_security_perf_fixes.sql` in Supabase SQL Editor, then re-run `npm run verify:rls` & check Supabase Security/Performance Advisors
+  - [ ] Connect `pupadosi.com` + `www.pupadosi.com` in Vercel DNS, update Supabase Site/Redirect URLs, and verify Resend domain (SPF/DKIM) + increase Auth email rate limits
+  - [ ] Complete real-phone HTTPS camera QR smoke test & run final Mobile Lighthouse check against live production URL
 
 ---
 
