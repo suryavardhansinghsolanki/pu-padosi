@@ -14,6 +14,17 @@ export default defineConfig({
         'assets/pu-logo.jpg',
         'assets/pu-campus.jpg',
       ],
+      workbox: {
+        navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api\//],
+        runtimeCaching: [
+          {
+            // Never cache Supabase Auth, Postgres REST/RPC, or private Storage signed URLs
+            urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
+            handler: 'NetworkOnly',
+          },
+        ],
+      },
       manifest: {
         name: 'PU Padosi — Poornima Campus Share',
         short_name: 'PU Padosi',

@@ -69,6 +69,9 @@ async function main() {
         password: testPass,
         email_confirm: true,
       });
+      if (!badRes.error && badRes.data?.user?.id) {
+        await adminClient.auth.admin.deleteUser(badRes.data.user.id);
+      }
       assert.ok(badRes.error, `Bypass email "${badEmail}" MUST be rejected by Auth trigger`);
     }
 

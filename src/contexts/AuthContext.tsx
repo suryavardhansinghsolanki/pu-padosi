@@ -256,6 +256,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     if (!supabase) return;
     await supabase.auth.signOut({ scope: 'global' });
+    if (typeof caches !== 'undefined') {
+      const keys = await caches.keys().catch(() => []);
+      await Promise.all(
+        keys
+          .filter((key) => !key.startsWith('workbox-precache'))
+          .map((key) => caches.delete(key)),
+      );
+    }
     setSession(null);
     setProfile(null);
     setKarmaBalance(0);
