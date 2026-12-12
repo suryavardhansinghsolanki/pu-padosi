@@ -1,0 +1,81 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
+import { AddItemPage } from './AddItemPage';
+
+vi.mock('../contexts/useAuth', () => ({
+  useAuth: () => ({
+    user: { id: 'user-1', email: 'student@poornima.edu.in' },
+    profile: { id: 'user-1', role: 'student', display_name: 'Ishu' },
+    karmaBalance: 50,
+    signOut: vi.fn(),
+  }),
+}));
+
+vi.mock('../lib/notifications', () => ({
+  syncLoanReminders: vi.fn().mockResolvedValue(0),
+  fetchMyNotifications: vi.fn().mockResolvedValue([]),
+  subscribeToNotificationsRealtime: vi.fn().mockReturnValue(() => {}),
+}));
+
+describe('AddItemPage', () => {
+  it('displays prohibited-items safety rule and blocks prohibited keywords', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AddItemPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(/Campus Safety Rule — Prohibited Items/i)).toBeInTheDocument();
+
+    const titleInput = screen.getByLabelText(/Item Title/i);
+    await user.type(titleInput, 'Paracetamol medicine');
+
+    expect(await screen.findByText(/Blocked keyword detected/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Post Resource/i })).toBeDisabled();
+  });
+
+  it('dynamically updates duration and price inputs for Give Free, Lend (Free/Paid), and Sell', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AddItemPage />
+      </MemoryRouter>,
+    );
+
+    // Default is Lend -> Free Lend -> shows Estimated Original Value input and duration presets
+    expect(screen.getByLabelText(/Estimated Original Value \(₹\)/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Custom Date/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Custom Date/i }));
+    expect(screen.getByLabelText(/Available Until/i)).toBeInTheDocument();
+
+    // Paid (Rent) shows Rental Price input alongside durations; entering 0 switches to Free Lend
+    await user.click(screen.getByRole('button', { name: /Paid \(Rent\)/i }));
+    const rentPriceInput = screen.getByLabelText(/Rental Price \(₹\)/i);
+    expect(rentPriceInput).toBeInTheDocument();
+    await user.type(rentPriceInput, '0');
+    expect(screen.queryByLabelText(/Rental Price \(₹\)/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/automatically switched to Free Lend/i)).toBeInTheDocument();
+
+    // Give Free shows only Lifetime duration and hides price input
+    await user.click(screen.getByRole('button', { name: /^Give Free$/i }));
+    expect(screen.getByRole('button', { name: /^Lifetime$/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /14 Days/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Rental Price/i)).not.toBeInTheDocument();
+
+    // Sell shows Selling Price input and only Lifetime duration
+    await user.click(screen.getByRole('button', { name: /^Sell$/i }));
+    const sellPriceInput = screen.getByLabelText(/Selling Price \(₹\)/i);
+    expect(sellPriceInput).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Lifetime$/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Custom Date/i })).not.toBeInTheDocument();
+
+    // Entering 0 in Sell price automatically switches to Give Free (Lifetime)
+    await user.type(sellPriceInput, '0');
+    expect(screen.queryByLabelText(/Selling Price \(₹\)/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/automatically switched to Give Free/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Lifetime$/i })).toBeInTheDocument();
+  });
+});

@@ -1,0 +1,21 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --pu-navy: #0d2b6b;
+  --pu-navy-dark: #07183d;
+  --pu-gold: #f5b700;
+  --pu-surface: #f6f8fc;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--pu-surface);
+    color: #0f172a;
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+}

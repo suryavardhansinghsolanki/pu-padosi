@@ -1,0 +1,124 @@
+-- ============================================================================
+-- PU Padosi - SQL RLS Verification Reference (Run inside Transaction & Rollback)
+-- ============================================================================
+-- Run in Supabase SQL Editor to verify DB-layer constraints without leaving data.
+
+begin;
+
+-- 1. Verify non-@poornima.edu.in fails domain function
+do $$
+begin
+  if public.is_allowed_campus_email('outsider@gmail.com') then
+    raise exception 'FAIL: outsider@gmail.com was accepted';
+  end if;
+  if public.is_allowed_campus_email('sub@dept.poornima.edu.in') then
+    raise exception 'FAIL: subdomain email was accepted';
+  end if;
+  if not public.is_allowed_campus_email('  Student123@POORNIMA.EDU.IN ') then
+    raise exception 'FAIL: valid uppercase/padded campus email was rejected';
+  end if;
+end $$;
+
+-- 2. Verify prohibited item detector catches forbidden categories
+do $$
+begin
+  if not public.contains_prohibited_item_terms('Need 500 cash urgently', 'return tomorrow') then
+    raise exception 'FAIL: cash not blocked';
+  end if;
+  if not public.contains_prohibited_item_terms('Paracetamol tablet strip', 'headache') then
+    raise exception 'FAIL: medicine not blocked';
+  end if;
+  if public.contains_prohibited_item_terms('Casio fx-991ES Scientific Calculator', 'Good condition') then
+    raise exception 'FAIL: legitimate calculator falsely blocked';
+  end if;
+end $$;
+
+-- 3. Verify contact masking removes emails and phone numbers
+do $$
+declare
+  v_masked text;
+begin
+  v_masked := public.mask_sensitive_contact_text('Call +91 12345 67890 or mail test@gmail.com');
+  if v_masked like '%98765%' or v_masked like '%test@gmail.com%' then
+    raise exception 'FAIL: contact info not masked: %', v_masked;
+  end if;
+end $$;
+
+-- 4. Verify Accountability Phase 1 policy_config seeds & append-only guards
+do $$
+declare
+  v_cnt integer;
+begin
+  select count(*)::integer into v_cnt from public.policy_config;
+  if v_cnt < 26 then
+    raise exception 'FAIL: expected at least 26 policy_config keys, found %', v_cnt;
+  end if;
+
+  if public.get_policy_int('max_active_borrows', -1) <> 2 then
+    raise exception 'FAIL: max_active_borrows default mismatch';
+  end if;
+  if public.get_policy_int('handover_confirm_window_hours', -1) <> 24 then
+    raise exception 'FAIL: handover_confirm_window_hours default mismatch';
+  end if;
+  if public.get_policy_int('dispute_window_after_return_hours', -1) <> 48 then
+    raise exception 'FAIL: dispute_window_after_return_hours default mismatch';
+  end if;
+end $$;
+
+-- 5. Verify append-only trigger actively blocks DELETE / UPDATE on audit_logs & verify trigger existence on ledger/events
+do $$
+declare
+  v_audit_id uuid;
+begin
+  insert into public.admin_audit_logs (admin_id, action, target_type, details)
+  values (null, 'rls_test_probe', 'test', '{}'::jsonb)
+  returning id into v_audit_id;
+
+  begin
+    update public.admin_audit_logs set action = 'tampered' where id = v_audit_id;
+    raise exception 'FAIL: admin_audit_logs UPDATE was not blocked';
+  exception when insufficient_privilege then
+    null;
+  end;
+
+  begin
+    delete from public.admin_audit_logs where id = v_audit_id;
+    raise exception 'FAIL: admin_audit_logs DELETE was not blocked';
+  exception when insufficient_privilege then
+    null;
+  end;
+
+  if not exists (
+    select 1 from pg_trigger
+    where tgname = 'trg_karma_ledger_append_only' and not tgisinternal
+  ) then
+    raise exception 'FAIL: trg_karma_ledger_append_only missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_trigger
+    where tgname = 'trg_loan_events_append_only' and not tgisinternal
+  ) then
+    raise exception 'FAIL: trg_loan_events_append_only missing';
+  end if;
+end $$;
+
+-- 6. Verify Phase 2 accessory checklist & fallback handover schema/functions
+do $$
+begin
+  if not public.checklist_covers_snapshot('["Charger","Case"]'::jsonb, '["case","charger"]'::jsonb) then
+    raise exception 'FAIL: checklist_covers_snapshot rejected valid accessories';
+  end if;
+
+  if public.checklist_covers_snapshot('["Charger","Case"]'::jsonb, '["charger"]'::jsonb) then
+    raise exception 'FAIL: checklist_covers_snapshot allowed missing accessory';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc where proname = 'lender_attest_pickup' and pronamespace = 'public'::regnamespace
+  ) then
+    raise exception 'FAIL: lender_attest_pickup function missing';
+  end if;
+end $$;
+
+rollback;

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="puNavy" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#133682" />
+      <stop offset="100%" stop-color="#07183D" />
+    </linearGradient>
+    <linearGradient id="puGold" x1="20" y1="16" x2="108" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FACC15" />
+      <stop offset="100%" stop-color="#D99B00" />
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#puNavy)" />
+  <!-- Shield Crest -->
+  <path
+    d="M64 16L98 30V60C98 83.5 83.2 103.2 64 112C44.8 103.2 30 83.5 30 60V30L64 16Z"
+    fill="#0D2B6B"
+    stroke="url(#puGold)"
+    stroke-width="4"
+  />
+  <!-- Open Book / Campus Share Symbol -->
+  <path
+    d="M44 50C49.5 47 57 47 64 51C71 47 78.5 47 84 50V76C78.5 73 71 73 64 77C57 73 49.5 73 44 76V50Z"
+    fill="#FFFFFF"
+    fill-opacity="0.95"
+  />
+  <path d="M64 51V77" stroke="#0D2B6B" stroke-width="2.5" stroke-linecap="round" />
+  <!-- Gold Crown Star -->
+  <circle cx="64" cy="36" r="5" fill="url(#puGold)" />
+  <!-- PU Monogram -->
+  <text
+    x="64"
+    y="96"
+    text-anchor="middle"
+    font-family="Arial, sans-serif"
+    font-weight="800"
+    font-size="13"
+    fill="#FACC15"
+    letter-spacing="1.5"
+  >
+    PU PADOSI
+  </text>
+</svg>

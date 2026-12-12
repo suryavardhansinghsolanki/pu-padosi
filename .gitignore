@@ -1,0 +1,58 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Local environment and secrets. Keep the safe template tracked.
+.env*
+!.env.example
+supabase/.env
+
+# Build outputs
+dist/
+dist-ssr/
+.vercel/
+*.local
+*.tsbuildinfo
+
+# Supabase local CLI state
+supabase/.temp/
+
+# Environment & Secrets (NEVER commit secrets)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Test & coverage outputs
+coverage/
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+
+# Local screenshots and uploaded files
+screenshots/
+**/screenshots/
+uploads/
+**/uploads/
+
+# Logs & OS
+logs/
+**/logs/
+*.log
+debug.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.claude/settings.local.json
+*.swp
+*.swo
+*~
