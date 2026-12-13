@@ -15,6 +15,8 @@
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
     "security:audit": "node scripts/security-audit.mjs",
+    "security:secrets": "node scripts/git-secret-guard.mjs --all",
+    "prepare": "git config core.hooksPath .githooks || true",
     "verify:rls": "node scripts/verify-rls.mjs",
     "seed:admins": "node scripts/seed-admins.mjs",
     "seed:demo": "node scripts/seed-demo.mjs"
