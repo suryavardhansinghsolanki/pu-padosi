@@ -1,10 +1,10 @@
 # PU Padosi — Build Progress & Handoff Tracker
 
 **Last Updated:** 2026-12-13  
-**Active Branch:** `main` (`https://github.com/suryavardhansinghsolanki/pu-padosi.git`)  
-**Current Live Staging URL:** `https://pu-padosi.vercel.app/` (Vercel auto-deploy via GitHub `main`)  
-**Current Completed Phase:** **Accountability Phases 1–3 + Pre-Deploy Audit (Vercel Staging Live)**  
-**Current Remaining Step:** **Apply SQL migrations (`0013`, fixed `0014`, `0015`) in Supabase SQL Editor; later execute `.com` Domain Migration Final Checklist (`docs/PRE_DEPLOY_AUDIT_HANDOFF.md`)**
+**Active Dev Branch:** `feature/accountability` (Core Phases 0–8 + Audit `0014` + Accountability Phases 1–4 COMPLETE)  
+**Live Vercel Branch / URL:** `main` (`https://pu-padosi.vercel.app/`, through Accountability Phase 3 + `0014` via GitHub `https://github.com/suryavardhansinghsolanki/pu-padosi.git`)  
+**Universal AI Master Handoff:** **[`AI_HANDOFF.md`](../AI_HANDOFF.md)** *(read this first!)*  
+**Current Remaining Step:** **Accountability Phases 5 -> 6 -> 7 -> Merge to `main` -> Phase 9 `.com` Launch Checklist (plus apply `0013`–`0016` SQL in Supabase SQL Editor)**
 
 ---
 
@@ -130,7 +130,7 @@ See [PRE_DEPLOY_AUDIT_HANDOFF.md](./PRE_DEPLOY_AUDIT_HANDOFF.md) for the full is
   - [x] Ran `npm audit --omit=dev` (1 high advisory on `zod <4.6.6`, major breaking v4 upgrade documented) and mobile Web Vitals probe on built `dist/` (`/` LCP `976 ms`, CLS `0`; `/login` LCP `440 ms`, CLS `0`)
 - [ ] **Final Checklist Before Custom `.com` Launch (`pupadosi.com` / Future Domain)**
   - [x] Deployed initial live app on Vercel via GitHub (`https://pu-padosi.vercel.app/`) — keep Supabase `Site URL` & `Redirect URLs` pointing to `https://pu-padosi.vercel.app/**` during staging
-  - [ ] Apply `0013`, fixed `0014_pre_deploy_security_perf_fixes.sql`, and `0015` in Supabase SQL Editor, then re-run `npm run verify:rls` & check Supabase Security/Performance Advisors
+  - [ ] Apply `0013`, fixed `0014_pre_deploy_security_perf_fixes.sql`, `0015`, and `0016` (once merged/deployed from `feature/accountability`) in Supabase SQL Editor, then re-run `npm run verify:rls` & check Supabase Security/Performance Advisors
   - [ ] Connect custom `.com` domain (`pupadosi.com` + `www.pupadosi.com`) DNS records in Vercel when ready
   - [ ] Update `VITE_APP_URL`, Supabase `Site URL` / `Redirect URLs` from `pu-padosi.vercel.app` to the new `.com` domain
   - [ ] Verify custom domain SPF/DKIM in Resend (replace `onboarding@resend.dev`) + raise Supabase Auth email rate limit (`> 2 emails/hr`)
@@ -139,8 +139,8 @@ See [PRE_DEPLOY_AUDIT_HANDOFF.md](./PRE_DEPLOY_AUDIT_HANDOFF.md) for the full is
 
 ---
 
-## Handoff Context (For Claude / Codex / Teammates)
-If you are continuing this project in a fresh session:
-1. Confirm you are on branch `feature/accountability` (`git status` & `git log -n 6 --oneline`) — `main` stays untouched while Accountability Phases 4–7 are completed.
-2. Read `docs/ACCOUNTABILITY_DESIGN.md` and apply migrations in sequence through `supabase/migrations/0016_accountability_phase4_disputes.sql` in Supabase SQL Editor.
-3. Remember to keep every change gated by `npm run lint && npm run typecheck && npm test && npm run build && npm run security:audit`.
+## Handoff Context (For Antigravity / Claude / Codex / Cursor)
+Read **[`AI_HANDOFF.md`](../AI_HANDOFF.md)** FIRST for the full project inventory, locked rules/defaults, exact file locations, and ordered pending queue (`Phases 5 -> 6 -> 7 -> Phase 9`).
+1. Confirm you are on branch `feature/accountability` (`git status` & `git log -n 6 --oneline`) — `main` stays deploy-safe while Accountability Phases 5–7 are completed.
+2. Apply migrations `0013`, `0014`, `0015`, `0016` in order in Supabase SQL Editor before live RLS verification (`npm run verify:rls`).
+3. Gate every phase with `npm run lint && npm run typecheck && npm test && npm run build && npm run security:audit`.
