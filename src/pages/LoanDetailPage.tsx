@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
+  BellRing,
   CalendarClock,
+  CalendarPlus,
   CheckCircle2,
   ClipboardCheck,
   Clock,
   Flag,
   History,
+  Lock,
   MapPin,
   MessageSquare,
   ShieldAlert,
@@ -25,13 +28,19 @@ import { fetchCampusConfig } from '../lib/campusConfig';
 import {
   areAllAccessoriesChecked,
   ATTESTED_DISPUTE_CATEGORIES,
+  canRequestExtensionSummary,
   checkInAtMeetup,
   fetchHandoversForLoan,
   fetchLoanById,
   fetchLoanCheckins,
+  fetchLoanExtensions,
   getNoShowWaitStatus,
+  getNudgeCooldownStatus,
   reportHandoverNoShow,
+  requestLoanExtension,
   respondAttestedPickup,
+  respondLoanExtension,
+  sendLoanNudge,
   transitionLoanStatus,
 } from '../lib/loans';
 import { syncLoanReminders } from '../lib/notifications';
@@ -39,6 +48,7 @@ import type {
   HandoverRecord,
   LoanCheckinRecord,
   LoanEventRecord,
+  LoanExtensionRecord,
   LoanWithParties,
   MeetupPoint,
 } from '../types/database';
@@ -50,8 +60,14 @@ export function LoanDetailPage() {
   const [loan, setLoan] = useState<LoanWithParties | null>(null);
   const [handovers, setHandovers] = useState<HandoverRecord[]>([]);
   const [checkins, setCheckins] = useState<LoanCheckinRecord[]>([]);
+  const [extensions, setExtensions] = useState<LoanExtensionRecord[]>([]);
   const [events, setEvents] = useState<LoanEventRecord[]>([]);
   const [graceMinutes, setGraceMinutes] = useState<number>(30);
+  const [nudgeCooldownHours, setNudgeCooldownHours] = useState<number>(24);
+  const [maxExtensions, setMaxExtensions] = useState<number>(1);
+  const [maxExtensionHours, setMaxExtensionHours] = useState<number>(48);
+  const [extHours, setExtHours] = useState<number>(24);
+  const [extReason, setExtReason] = useState('');
   const [meetupPointsById, setMeetupPointsById] = useState<Map<string, MeetupPoint>>(new Map());
   const [disputeReason, setDisputeReason] = useState('');
   const [showDisputeBox, setShowDisputeBox] = useState(false);
@@ -64,26 +80,43 @@ export function LoanDetailPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   const loadLoan = useCallback(async () => {
     if (!id) return;
     try {
       await syncLoanReminders();
-      const [loanData, handoverRows, checkinRows, eventRows, policyRows, cfg] = await Promise.all([
-        fetchLoanById(id),
-        fetchHandoversForLoan(id),
-        fetchLoanCheckins(id),
-        fetchLoanEvents(id),
-        fetchPolicyConfig().catch(() => []),
-        fetchCampusConfig(),
-      ]);
+      const [loanData, handoverRows, checkinRows, extensionRows, eventRows, policyRows, cfg] =
+        await Promise.all([
+          fetchLoanById(id),
+          fetchHandoversForLoan(id),
+          fetchLoanCheckins(id),
+          fetchLoanExtensions(id),
+          fetchLoanEvents(id),
+          fetchPolicyConfig().catch(() => []),
+          fetchCampusConfig(),
+        ]);
       setLoan(loanData);
       setHandovers(handoverRows);
       setCheckins(checkinRows);
+      setExtensions(extensionRows);
       setEvents(eventRows);
       const gracePolicy = policyRows.find((p) => p.key === 'pickup_checkin_grace_minutes');
       if (gracePolicy && typeof gracePolicy.value_json === 'number') {
         setGraceMinutes(gracePolicy.value_json);
+      }
+      const cooldownPolicy = policyRows.find((p) => p.key === 'nudge_cooldown_hours');
+      if (cooldownPolicy && typeof cooldownPolicy.value_json === 'number') {
+        setNudgeCooldownHours(cooldownPolicy.value_json);
+      }
+      const maxExtPolicy = policyRows.find((p) => p.key === 'max_extensions');
+      if (maxExtPolicy && typeof maxExtPolicy.value_json === 'number') {
+        setMaxExtensions(maxExtPolicy.value_json);
+      }
+      const maxHoursPolicy = policyRows.find((p) => p.key === 'max_extension_hours');
+      if (maxHoursPolicy && typeof maxHoursPolicy.value_json === 'number') {
+        setMaxExtensionHours(maxHoursPolicy.value_json);
+        setExtHours((prev) => Math.min(prev, maxHoursPolicy.value_json as number));
       }
       setMeetupPointsById(new Map(cfg.meetupPoints.map((m) => [m.id, m])));
       setLoading(false);
@@ -109,6 +142,12 @@ export function LoanDetailPage() {
     (c) => c.phase === activeCheckinPhase && c.user_id !== user?.id,
   );
   const noShowWait = getNoShowWaitStatus(myCheckin?.checked_in_at, graceMinutes);
+  const nudgeCooldown = getNudgeCooldownStatus(loan?.last_nudged_at, nudgeCooldownHours);
+  const extSummary = loan
+    ? canRequestExtensionSummary(loan, extensions, maxExtensions)
+    : { eligible: false, pendingExtension: null, reason: null };
+  const extHourPresets = [12, 24, 48].filter((h) => h <= maxExtensionHours);
+  const extensionHourOptions = extHourPresets.length > 0 ? extHourPresets : [maxExtensionHours];
   const isPendingAttestedConfirm = Boolean(
     pickupHandover &&
       pickupHandover.method === 'lender_attested' &&
@@ -163,6 +202,7 @@ export function LoanDetailPage() {
     if (!loan) return;
     setBusy(true);
     setError(null);
+    setActionMessage(null);
     try {
       await respondAttestedPickup(loan.id, decision, {
         disputeCategory: attestedDisputeCat,
@@ -173,6 +213,59 @@ export function LoanDetailPage() {
       await loadLoan();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not submit response.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSendNudge() {
+    if (!loan) return;
+    setBusy(true);
+    setError(null);
+    setActionMessage(null);
+    try {
+      await sendLoanNudge(loan.id);
+      setActionMessage('Friendly return nudge sent to borrower.');
+      await loadLoan();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send return nudge.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRequestExtension(e: FormEvent) {
+    e.preventDefault();
+    if (!loan) return;
+    setBusy(true);
+    setError(null);
+    setActionMessage(null);
+    try {
+      await requestLoanExtension(loan.id, extHours, extReason);
+      setExtReason('');
+      setActionMessage(`Extension request (+${extHours}h) sent to lender.`);
+      await loadLoan();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not request extension.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRespondExtension(extensionId: string, approve: boolean) {
+    setBusy(true);
+    setError(null);
+    setActionMessage(null);
+    try {
+      await respondLoanExtension(extensionId, approve);
+      setActionMessage(
+        approve
+          ? 'Extension approved and return due time updated.'
+          : 'Extension request declined.',
+      );
+      await loadLoan();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not respond to extension.');
     } finally {
       setBusy(false);
     }
@@ -193,6 +286,12 @@ export function LoanDetailPage() {
       {error && (
         <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
           {error}
+        </div>
+      )}
+
+      {actionMessage && (
+        <div role="status" className="rounded-xl border border-green-200 bg-green-50 p-3 text-xs font-medium text-green-800">
+          {actionMessage}
         </div>
       )}
 
@@ -357,6 +456,170 @@ export function LoanDetailPage() {
               </div>
             )}
           </section>
+
+          {/* Automatic Overdue Borrow Lock Banner */}
+          {isBorrower && loan.status === 'overdue' && (
+            <section
+              role="alert"
+              className="rounded-2xl border border-red-300 bg-red-50 p-4 text-xs text-red-900 shadow-card"
+            >
+              <p className="flex items-center gap-1.5 font-extrabold">
+                <Lock className="h-4 w-4 shrink-0 text-red-700" />
+                Overdue Borrow Lock Active
+              </p>
+              <p className="mt-1">
+                New borrow requests are automatically paused while this loan is overdue. Complete
+                the QR return handover below (or ask your lender to approve an extension) and the
+                lock lifts immediately.
+              </p>
+            </section>
+          )}
+
+          {/* Return Timing: Lender One-Tap Nudge & Borrower One-Time Extension */}
+          {(isLender || isBorrower) &&
+            (loan.status === 'handed_over' || loan.status === 'overdue') && (
+              <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-xs shadow-card">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                      <CalendarPlus className="h-4 w-4 text-pu-navy" />
+                      Return Timing, Nudge &amp; Extensions
+                    </h2>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      Extensions used: {loan.extension_count ?? 0}/{maxExtensions} (up to{' '}
+                      {maxExtensionHours}h with lender approval).
+                    </p>
+                  </div>
+
+                  {isLender && (
+                    <div className="flex flex-col items-end gap-1">
+                      <button
+                        type="button"
+                        disabled={busy || !nudgeCooldown.eligible}
+                        onClick={() => void handleSendNudge()}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-pu-navy px-3.5 py-2 font-bold text-white shadow-sm hover:bg-pu-navy-light disabled:opacity-50"
+                      >
+                        <BellRing className="h-3.5 w-3.5 text-pu-gold-bright" />
+                        Send Return Nudge
+                      </button>
+                      {!nudgeCooldown.eligible && (
+                        <span className="text-[11px] font-semibold text-amber-800">
+                          Next nudge available in{' '}
+                          {nudgeCooldown.hoursRemaining > 0
+                            ? `${nudgeCooldown.hoursRemaining}h ${nudgeCooldown.minutesRemaining % 60}m`
+                            : `${nudgeCooldown.minutesRemaining}m`}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Lender Review for Pending Extension Request */}
+                {isLender && extSummary.pendingExtension && (
+                  <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3.5">
+                    <p className="font-bold text-amber-950">
+                      Borrower requested +{extSummary.pendingExtension.requested_hours}h return
+                      extension
+                    </p>
+                    <p className="text-amber-900">
+                      Requested new due time:{' '}
+                      <strong>
+                        {new Date(extSummary.pendingExtension.requested_due_at).toLocaleString(
+                          'en-IN',
+                          { dateStyle: 'medium', timeStyle: 'short' },
+                        )}
+                      </strong>
+                    </p>
+                    {extSummary.pendingExtension.reason && (
+                      <p className="text-amber-900">
+                        Reason: {extSummary.pendingExtension.reason}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void handleRespondExtension(extSummary.pendingExtension!.id, true)
+                        }
+                        className="rounded-lg bg-green-700 px-3 py-1.5 font-bold text-white hover:bg-green-800 disabled:opacity-50"
+                      >
+                        Approve Extension
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void handleRespondExtension(extSummary.pendingExtension!.id, false)
+                        }
+                        className="rounded-lg border border-red-300 bg-white px-3 py-1.5 font-bold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Borrower Extension Request Controls */}
+                {isBorrower && (
+                  extSummary.pendingExtension ? (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 font-medium text-amber-900">
+                      Pending extension request (+{extSummary.pendingExtension.requested_hours}h
+                      until{' '}
+                      {new Date(extSummary.pendingExtension.requested_due_at).toLocaleString(
+                        'en-IN',
+                        { dateStyle: 'short', timeStyle: 'short' },
+                      )}
+                      ) — awaiting lender approval.
+                    </div>
+                  ) : extSummary.eligible ? (
+                    <form
+                      onSubmit={handleRequestExtension}
+                      className="space-y-2.5 rounded-xl bg-pu-surface p-3.5"
+                    >
+                      <p className="font-bold text-slate-900">
+                        Need extra time? Request a one-tap extension
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {extensionHourOptions.map((h) => (
+                          <button
+                            key={h}
+                            type="button"
+                            onClick={() => setExtHours(h)}
+                            className={`rounded-lg px-3 py-1.5 font-bold transition ${
+                              extHours === h
+                                ? 'bg-pu-navy text-white'
+                                : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            +{h}h
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        type="text"
+                        maxLength={400}
+                        value={extReason}
+                        onChange={(e) => setExtReason(e.target.value)}
+                        placeholder="Optional note for lender (e.g., exam lab runs late)"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-pu-navy focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="rounded-lg bg-pu-navy px-4 py-2 font-bold text-white hover:bg-pu-navy-light disabled:opacity-50"
+                      >
+                        Request +{extHours}h Extension
+                      </button>
+                    </form>
+                  ) : (
+                    <p className="rounded-xl bg-slate-100 px-3 py-2 text-[11px] font-medium text-slate-600">
+                      {extSummary.reason}
+                    </p>
+                  )
+                )}
+              </section>
+            )}
 
           {/* Meetup Check-In ("I'm Here") & No-Show Protection */}
           {(isLender || isBorrower) &&

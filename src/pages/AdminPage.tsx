@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  Clock,
   Eye,
   EyeOff,
   Flag,
@@ -42,6 +44,7 @@ export function AdminPage() {
     users: [],
     reports: [],
     disputedLoans: [],
+    overdueFlaggedLoans: [],
     disputePickupHandovers: {},
     listings: [],
     zones: [],
@@ -159,7 +162,7 @@ export function AdminPage() {
           </span>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
           <div className="rounded-xl border border-slate-200 bg-pu-surface p-3 text-xs">
             <p className="text-slate-500">Users</p>
             <p className="mt-0.5 text-xl font-extrabold text-pu-navy">
@@ -179,6 +182,12 @@ export function AdminPage() {
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-pu-surface p-3 text-xs">
+            <p className="text-slate-500">7d+ Overdue</p>
+            <p className="mt-0.5 text-xl font-extrabold text-red-700">
+              {loading ? '...' : snapshot.overdueFlaggedLoans.length}
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-pu-surface p-3 text-xs">
             <p className="text-slate-500">Active Listings</p>
             <p className="mt-0.5 text-xl font-extrabold text-pu-navy">
               {loading ? '...' : snapshot.listings.length}
@@ -191,7 +200,11 @@ export function AdminPage() {
           {(
             [
               { id: 'users', label: 'Users', icon: Users },
-              { id: 'reports', label: `Reports (${openReportsCount})`, icon: Flag },
+              {
+                id: 'reports',
+                label: `Reports (${openReportsCount + snapshot.overdueFlaggedLoans.length})`,
+                icon: Flag,
+              },
               { id: 'listings', label: 'Listings', icon: Package },
               { id: 'config', label: 'Campus Config', icon: MapPin },
             ] as const
@@ -395,6 +408,72 @@ export function AdminPage() {
                       </button>
                     </div>
                   </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
+            <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <Clock className="h-4 w-4 text-red-600" />
+              Long-Overdue Loans — 7d+ Auto-Flagged ({snapshot.overdueFlaggedLoans.length})
+            </h2>
+            {snapshot.overdueFlaggedLoans.length === 0 ? (
+              <p className="mt-2 text-xs text-slate-500">
+                No loans are currently flagged as 7+ days overdue.
+              </p>
+            ) : (
+              <div className="mt-3 space-y-3">
+                {snapshot.overdueFlaggedLoans.map((loan) => {
+                  const overdueDays = Math.max(
+                    1,
+                    Math.floor((Date.now() - new Date(loan.due_at).getTime()) / 86_400_000),
+                  );
+                  return (
+                    <div
+                      key={loan.id}
+                      className="rounded-xl border border-amber-300 bg-amber-50/70 p-4 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-bold text-slate-900">{loan.item_title}</p>
+                        <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[10px] font-bold text-red-800">
+                          {overdueDays}d overdue
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-slate-600">
+                        Due: {new Date(loan.due_at).toLocaleString('en-IN')}
+                        {loan.admin_flagged_overdue_at
+                          ? ` • Flagged ${new Date(loan.admin_flagged_overdue_at).toLocaleDateString('en-IN')}`
+                          : ''}
+                      </p>
+                      {loan.estimated_value_inr != null && (
+                        <p className="mt-0.5 font-semibold text-amber-900">
+                          Reference Value (Not Compensation): ₹
+                          {loan.estimated_value_inr.toLocaleString('en-IN')}
+                        </p>
+                      )}
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Link
+                          to={`/loans/${loan.id}`}
+                          className="rounded-lg border border-pu-navy/30 bg-white px-3 py-1.5 font-bold text-pu-navy hover:bg-pu-navy-soft"
+                        >
+                          Open Loan
+                        </Link>
+                        <button
+                          type="button"
+                          disabled={busyId === loan.id}
+                          onClick={() =>
+                            void runAction(loan.id, () =>
+                              adminSetUserSuspended(loan.borrower_id, true),
+                            )
+                          }
+                          className="rounded-lg bg-red-700 px-3 py-1.5 font-bold text-white hover:bg-red-800 disabled:opacity-50"
+                        >
+                          Suspend Borrower
+                        </button>
+                      </div>
+                    </div>
                   );
                 })}
               </div>

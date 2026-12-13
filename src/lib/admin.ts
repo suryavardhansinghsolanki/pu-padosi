@@ -21,6 +21,7 @@ export interface AdminSnapshot {
   users: Profile[];
   reports: SafetyReport[];
   disputedLoans: Loan[];
+  overdueFlaggedLoans: Loan[];
   disputePickupHandovers: Record<string, Pick<HandoverRecord, 'loan_id' | 'method' | 'confirmed_by' | 'confirmed_at' | 'confirm_deadline'>>;
   listings: Listing[];
   zones: Zone[];
@@ -36,6 +37,7 @@ export async function fetchAdminSnapshot(): Promise<AdminSnapshot> {
       users: [],
       reports: [],
       disputedLoans: [],
+      overdueFlaggedLoans: [],
       disputePickupHandovers: {},
       listings: [],
       zones: [],
@@ -46,37 +48,61 @@ export async function fetchAdminSnapshot(): Promise<AdminSnapshot> {
     };
   }
 
-  const [usersRes, reportsRes, disputesRes, listingsRes, zonesRes, deptRes, mpRes, policyConfig, auditLogs] =
-    await Promise.all([
-      supabase.rpc('admin_list_profiles', { p_limit: 200 }),
-      supabase.from('reports').select('*').order('created_at', { ascending: false }).limit(100),
-      supabase
-        .from('loans')
-        .select('*')
-        .eq('status', 'disputed')
-        .order('updated_at', { ascending: false }),
-      supabase
-        .from('listings')
-        .select('*')
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false })
-        .limit(100),
-      supabase.from('zones').select('*').order('sort_order'),
-      supabase.from('departments').select('*').order('sort_order'),
-      supabase.from('meetup_points').select('*').order('sort_order'),
-      fetchPolicyConfig(),
-      fetchAdminAuditLogs(40),
-    ]);
+  const [
+    usersRes,
+    reportsRes,
+    disputesRes,
+    overdueFlaggedRes,
+    listingsRes,
+    zonesRes,
+    deptRes,
+    mpRes,
+    policyConfig,
+    auditLogs,
+  ] = await Promise.all([
+    supabase.rpc('admin_list_profiles', { p_limit: 200 }),
+    supabase.from('reports').select('*').order('created_at', { ascending: false }).limit(100),
+    supabase
+      .from('loans')
+      .select('*')
+      .eq('status', 'disputed')
+      .order('updated_at', { ascending: false }),
+    supabase
+      .from('loans')
+      .select('*')
+      .eq('status', 'overdue')
+      .not('admin_flagged_overdue_at', 'is', null)
+      .order('due_at', { ascending: true })
+      .limit(50),
+    supabase
+      .from('listings')
+      .select('*')
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+      .limit(100),
+    supabase.from('zones').select('*').order('sort_order'),
+    supabase.from('departments').select('*').order('sort_order'),
+    supabase.from('meetup_points').select('*').order('sort_order'),
+    fetchPolicyConfig(),
+    fetchAdminAuditLogs(40),
+  ]);
 
   if (usersRes.error) throw new Error(usersRes.error.message);
   if (reportsRes.error) throw new Error(reportsRes.error.message);
   if (disputesRes.error) throw new Error(disputesRes.error.message);
+  if (
+    overdueFlaggedRes.error &&
+    !overdueFlaggedRes.error.message.includes('admin_flagged_overdue_at')
+  ) {
+    throw new Error(overdueFlaggedRes.error.message);
+  }
   if (listingsRes.error) throw new Error(listingsRes.error.message);
   if (zonesRes.error) throw new Error(zonesRes.error.message);
   if (deptRes.error) throw new Error(deptRes.error.message);
   if (mpRes.error) throw new Error(mpRes.error.message);
 
   const disputedLoans = (disputesRes.data ?? []) as Loan[];
+  const overdueFlaggedLoans = overdueFlaggedRes.error ? [] : ((overdueFlaggedRes.data ?? []) as Loan[]);
   const disputePickupHandovers: AdminSnapshot['disputePickupHandovers'] = {};
   if (disputedLoans.length > 0) {
     const loanIds = disputedLoans.map((l) => l.id);
@@ -96,6 +122,7 @@ export async function fetchAdminSnapshot(): Promise<AdminSnapshot> {
     users: (usersRes.data ?? []) as Profile[],
     reports: (reportsRes.data ?? []) as SafetyReport[],
     disputedLoans,
+    overdueFlaggedLoans,
     disputePickupHandovers,
     listings: (listingsRes.data ?? []) as Listing[],
     zones: (zonesRes.data ?? []) as Zone[],

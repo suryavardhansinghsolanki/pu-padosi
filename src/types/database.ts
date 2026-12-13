@@ -188,6 +188,9 @@ export interface Loan {
   cancelled_at?: string | null;
   cancellation_reason?: string | null;
   dispute_reason: string | null;
+  last_nudged_at?: string | null;
+  extension_count?: number;
+  admin_flagged_overdue_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -228,6 +231,22 @@ export interface LoanCheckinRecord {
   user_id: string;
   meetup_point_id: string | null;
   checked_in_at: string;
+}
+
+export type ExtensionStatus = 'pending' | 'approved' | 'declined';
+
+export interface LoanExtensionRecord {
+  id: string;
+  loan_id: string;
+  requested_by: string;
+  requested_hours: number;
+  previous_due_at: string;
+  requested_due_at: string;
+  reason: string;
+  status: ExtensionStatus;
+  responded_by: string | null;
+  responded_at: string | null;
+  created_at: string;
 }
 
 export interface HandoverQrPayload {

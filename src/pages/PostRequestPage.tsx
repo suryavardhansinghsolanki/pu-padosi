@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertOctagon, CalendarClock, CheckCircle2 } from 'lucide-react';
+import { AlertOctagon, CalendarClock, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { useAuth } from '../contexts/useAuth';
+import { fetchMyBorrowEligibility } from '../lib/accountability';
 import { fetchCampusConfig } from '../lib/campusConfig';
 import { findProhibitedItemMatch, PROHIBITED_ITEM_RULES } from '../lib/prohibitedItems';
 import {
@@ -12,6 +13,7 @@ import {
 } from '../lib/requests';
 import {
   LISTING_CATEGORIES,
+  type BorrowEligibility,
   type ListingCategory,
   type MeetupPoint,
   type Zone,
@@ -32,6 +34,7 @@ export function PostRequestPage() {
   const [zoneId, setZoneId] = useState(profile?.zone_id ?? '');
   const [meetupPointId, setMeetupPointId] = useState('');
   const [notes, setNotes] = useState('');
+  const [eligibility, setEligibility] = useState<BorrowEligibility | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +51,19 @@ export function PostRequestPage() {
         // ignore non-fatal load issue; submit will validate
       });
   }, [profile?.zone_id, zoneId]);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    fetchMyBorrowEligibility()
+      .then((status) => {
+        if (active) setEligibility(status);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   const prohibitedMatch = useMemo(
     () => findProhibitedItemMatch(title, notes),
@@ -137,6 +153,27 @@ export function PostRequestPage() {
               className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
             >
               {error}
+            </div>
+          )}
+
+          {eligibility && !eligibility.allowed && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-900"
+            >
+              <p className="flex items-center gap-1.5 font-extrabold">
+                <ShieldAlert className="h-4 w-4 shrink-0 text-red-700" />
+                Borrowing Currently Paused
+              </p>
+              <p className="mt-1">
+                {eligibility.reasons[0] ??
+                  `Active borrow limit reached (${eligibility.active_borrows}/${eligibility.max_active_borrows}).`}
+              </p>
+              {eligibility.overdue_count > 0 && (
+                <Link to="/loans" className="mt-1.5 inline-block font-bold text-red-800 underline">
+                  Go to My Requests &amp; Loans to return your overdue item →
+                </Link>
+              )}
             </div>
           )}
 
@@ -304,7 +341,7 @@ export function PostRequestPage() {
 
           <button
             type="submit"
-            disabled={submitting || prohibitedMatch.matched}
+            disabled={submitting || prohibitedMatch.matched || Boolean(eligibility && !eligibility.allowed)}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-pu-navy py-3 text-sm font-bold text-white shadow-sm transition hover:bg-pu-navy-light disabled:cursor-not-allowed disabled:opacity-50"
           >
             <CheckCircle2 className="h-4 w-4 text-pu-gold-bright" />

@@ -8,6 +8,7 @@ import {
   MapPin,
   Package,
   Send,
+  ShieldAlert,
   Sparkles,
   ToggleLeft,
   ToggleRight,
@@ -16,6 +17,7 @@ import {
 import { AppShell } from '../components/AppShell';
 import { ReportBlockModal } from '../components/ReportBlockModal';
 import { useAuth } from '../contexts/useAuth';
+import { fetchMyBorrowEligibility } from '../lib/accountability';
 import { resolveAvatarUrl } from '../lib/avatars';
 import { fetchCampusConfig } from '../lib/campusConfig';
 import {
@@ -30,7 +32,13 @@ import {
 } from '../lib/listings';
 import { requestBorrowSchema, requestListingLoan } from '../lib/loans';
 import { toDateTimeLocalValue } from '../lib/requests';
-import type { Department, ListingWithOwner, MeetupPoint, Zone } from '../types/database';
+import type {
+  BorrowEligibility,
+  Department,
+  ListingWithOwner,
+  MeetupPoint,
+  Zone,
+} from '../types/database';
 
 export function ItemDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -48,6 +56,7 @@ export function ItemDetailPage() {
   const [borrowNote, setBorrowNote] = useState('');
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [ownerAvatarUrl, setOwnerAvatarUrl] = useState<string | null>(null);
+  const [eligibility, setEligibility] = useState<BorrowEligibility | null>(null);
   const [wishlisted, setWishlisted] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -59,13 +68,15 @@ export function ItemDetailPage() {
     async function loadItem() {
       if (!id) return;
       try {
-        const [item, cfg, saved] = await Promise.all([
+        const [item, cfg, saved, borrowStatus] = await Promise.all([
           fetchListingById(id),
           fetchCampusConfig(),
           user ? fetchMyWishlistIds(user.id) : Promise.resolve(new Set<string>()),
+          user ? fetchMyBorrowEligibility().catch(() => null) : Promise.resolve(null),
         ]);
         if (!active) return;
         setListing(item);
+        setEligibility(borrowStatus);
         if (item?.owner?.avatar_path) {
           resolveAvatarUrl(item.owner.avatar_path)
             .then((url) => {
@@ -106,6 +117,16 @@ export function ItemDetailPage() {
 
   const isOwner = Boolean(user && listing && user.id === listing.owner_id);
   const effectivelyAvailable = listing ? isListingEffectivelyAvailable(listing) : false;
+  const newUserValueBlocked = Boolean(
+    eligibility &&
+      !eligibility.is_full_access &&
+      listing?.estimated_value_inr != null &&
+      eligibility.max_allowed_value_inr != null &&
+      listing.estimated_value_inr > eligibility.max_allowed_value_inr,
+  );
+  const borrowBlockedByEligibility = Boolean(
+    eligibility && (!eligibility.allowed || newUserValueBlocked),
+  );
   const ownerZone = listing?.owner?.zone_id ? zonesById.get(listing.owner.zone_id)?.name : null;
   const ownerDept = listing?.owner?.department_id
     ? departmentsById.get(listing.owner.department_id)
@@ -153,6 +174,13 @@ export function ItemDetailPage() {
   async function handleRequestBorrow(e: FormEvent) {
     e.preventDefault();
     if (!listing || isOwner) return;
+    if (borrowBlockedByEligibility) {
+      setError(
+        eligibility?.reasons[0] ??
+          'New members can borrow items up to the campus low-tier limit until they complete starter returns.',
+      );
+      return;
+    }
     setError(null);
 
     const parsed = requestBorrowSchema.safeParse({
@@ -404,6 +432,57 @@ export function ItemDetailPage() {
 
                   {effectivelyAvailable ? (
                     <form onSubmit={handleRequestBorrow} className="space-y-3 border-t border-slate-100 pt-3">
+                      {eligibility && !eligibility.allowed && (
+                        <div
+                          role="alert"
+                          className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-900"
+                        >
+                          <p className="flex items-center gap-1.5 font-extrabold">
+                            <ShieldAlert className="h-4 w-4 shrink-0 text-red-700" />
+                            Borrowing Currently Paused
+                          </p>
+                          <p className="mt-1">
+                            {eligibility.reasons[0] ??
+                              `Active borrow limit reached (${eligibility.active_borrows}/${eligibility.max_active_borrows}).`}
+                          </p>
+                          {eligibility.overdue_count > 0 && (
+                            <Link
+                              to="/loans"
+                              className="mt-1.5 inline-block font-bold text-red-800 underline"
+                            >
+                              Go to My Requests &amp; Loans to return your overdue item →
+                            </Link>
+                          )}
+                        </div>
+                      )}
+
+                      {eligibility && eligibility.allowed && newUserValueBlocked && (
+                        <div
+                          role="status"
+                          className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"
+                        >
+                          <p className="flex items-center gap-1.5 font-extrabold">
+                            <ShieldAlert className="h-4 w-4 shrink-0 text-amber-700" />
+                            New-Member Tier Limit (Up to ₹
+                            {(eligibility.max_allowed_value_inr ?? 500).toLocaleString('en-IN')})
+                          </p>
+                          <p className="mt-1 text-amber-900">
+                            To build campus trust safely, new members start with items valued up to ₹
+                            {(eligibility.max_allowed_value_inr ?? 500).toLocaleString('en-IN')}. You have
+                            completed{' '}
+                            <strong>
+                              {eligibility.completed_returns}/{eligibility.new_user_loans_required}
+                            </strong>{' '}
+                            returns — complete{' '}
+                            {Math.max(
+                              1,
+                              eligibility.new_user_loans_required - eligibility.completed_returns,
+                            )}{' '}
+                            more return(s) to unlock higher-value items.
+                          </p>
+                        </div>
+                      )}
+
                       <p className="text-xs font-bold text-slate-900">
                         {listing.listing_mode === 'sell'
                           ? `Request to Buy (₹${listing.price_inr ?? 0})`
@@ -464,7 +543,7 @@ export function ItemDetailPage() {
 
                       <button
                         type="submit"
-                        disabled={busy}
+                        disabled={busy || borrowBlockedByEligibility}
                         className="flex w-full items-center justify-center gap-2 rounded-xl bg-pu-navy py-3 text-xs font-bold text-white shadow-sm transition hover:bg-pu-navy-light disabled:opacity-50"
                       >
                         <Send className="h-3.5 w-3.5 text-pu-gold-bright" />

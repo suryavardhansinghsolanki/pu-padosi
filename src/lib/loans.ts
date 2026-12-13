@@ -7,6 +7,7 @@ import type {
   HandoverRecord,
   Loan,
   LoanCheckinRecord,
+  LoanExtensionRecord,
   LoanStatus,
   LoanWithParties,
   PublicProfile,
@@ -378,4 +379,106 @@ export async function respondAttestedPickup(
   });
   if (error) throw new Error(error.message);
   return data as Loan;
+}
+
+export function getNudgeCooldownStatus(
+  lastNudgedAtIso: string | null | undefined,
+  cooldownHours: number,
+  nowMs = Date.now(),
+): { eligible: boolean; hoursRemaining: number; minutesRemaining: number } {
+  if (!lastNudgedAtIso) {
+    return { eligible: true, hoursRemaining: 0, minutesRemaining: 0 };
+  }
+  const targetMs = new Date(lastNudgedAtIso).getTime() + cooldownHours * 60 * 60 * 1000;
+  if (Number.isNaN(targetMs) || nowMs >= targetMs) {
+    return { eligible: true, hoursRemaining: 0, minutesRemaining: 0 };
+  }
+  const totalMinutes = Math.max(1, Math.ceil((targetMs - nowMs) / 60_000));
+  return {
+    eligible: false,
+    hoursRemaining: Math.floor(totalMinutes / 60),
+    minutesRemaining: totalMinutes,
+  };
+}
+
+export function canRequestExtensionSummary(
+  loan: Pick<Loan, 'status' | 'extension_count'>,
+  extensions: LoanExtensionRecord[],
+  maxExtensions: number,
+): { eligible: boolean; pendingExtension: LoanExtensionRecord | null; reason: string | null } {
+  const pendingExtension = extensions.find((e) => e.status === 'pending') ?? null;
+  if (loan.status !== 'handed_over' && loan.status !== 'overdue') {
+    return {
+      eligible: false,
+      pendingExtension,
+      reason: 'Extensions are only available on active or overdue loans.',
+    };
+  }
+  if (pendingExtension) {
+    return {
+      eligible: false,
+      pendingExtension,
+      reason: 'An extension request is already waiting for lender approval.',
+    };
+  }
+  const used = loan.extension_count ?? 0;
+  if (used >= maxExtensions) {
+    return {
+      eligible: false,
+      pendingExtension: null,
+      reason: `Extension limit reached (${used}/${maxExtensions} used for this loan).`,
+    };
+  }
+  return { eligible: true, pendingExtension: null, reason: null };
+}
+
+export async function fetchLoanExtensions(loanId: string): Promise<LoanExtensionRecord[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('loan_extensions')
+    .select('*')
+    .eq('loan_id', loanId)
+    .order('created_at', { ascending: false });
+  if (error) {
+    if (error.message.includes('loan_extensions')) return [];
+    throw new Error(error.message);
+  }
+  return (data ?? []) as LoanExtensionRecord[];
+}
+
+export async function sendLoanNudge(loanId: string): Promise<Loan> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('send_loan_nudge', {
+    p_loan_id: loanId,
+  });
+  if (error) throw new Error(error.message);
+  return data as Loan;
+}
+
+export async function requestLoanExtension(
+  loanId: string,
+  extraHours: number,
+  reason = '',
+): Promise<LoanExtensionRecord> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('request_loan_extension', {
+    p_loan_id: loanId,
+    p_extra_hours: extraHours,
+    p_reason: reason,
+  });
+  if (error) throw new Error(error.message);
+  return data as LoanExtensionRecord;
+}
+
+export async function respondLoanExtension(
+  extensionId: string,
+  approve: boolean,
+): Promise<{ extension: LoanExtensionRecord; loan: Loan }> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('respond_loan_extension', {
+    p_extension_id: extensionId,
+    p_approve: approve,
+  });
+  if (error) throw new Error(error.message);
+  return data as { extension: LoanExtensionRecord; loan: Loan };
 }
