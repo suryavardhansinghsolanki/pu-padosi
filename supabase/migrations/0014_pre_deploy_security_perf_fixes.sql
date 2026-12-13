@@ -642,9 +642,9 @@ begin
     from information_schema.columns
     where table_schema = 'public'
       and table_name = 'karma_ledger'
-      and column_name = 'entry_type'
+      and column_name = 'hold_group_id'
   ) then
-    execute 'create index if not exists idx_karma_ledger_user_type_exp on public.karma_ledger(user_id, entry_type, expires_at)';
+    execute 'create index if not exists idx_karma_ledger_user_type_hold on public.karma_ledger(user_id, entry_type, hold_group_id)';
   end if;
 end
 $$;

@@ -88,7 +88,7 @@ erDiagram
    - `loan_events` (`id`, `loan_id`, `actor_id`, `event_type`, `metadata`, `created_at`) — append-only lifecycle & accountability audit log
    - `loan_messages` (`id`, `loan_id`, `sender_id`, `body_masked`, `created_at`)
 5. **Trust, Karma, Sanctions & Safety:**
-   - `karma_ledger` (`id`, `user_id`, `delta`, `entry_type`, `hold_group_id`, `expires_at`, `reason_code`, `ref_type`, `ref_id`, `created_at`) — append-only, server-written only
+   - `karma_ledger` (`id`, `user_id`, `delta`, `entry_type`, `hold_group_id`, `reason_code`, `ref_type`, `ref_id`, `created_at`) — append-only, server-written only
    - `sanctions` (`id`, `user_id`, `loan_id`, `sanction_type`, `reason`, `starts_at`, `ends_at`, `created_by`, `created_at`)
    - `user_badges` (`user_id`, `badge_code`, `awarded_at`, `meta`)
    - `notifications` (`id`, `user_id`, `type`, `title`, `body`, `ref_id`, `read_at`, `created_at`)
