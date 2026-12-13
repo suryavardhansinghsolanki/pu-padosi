@@ -121,4 +121,52 @@ begin
   end if;
 end $$;
 
+-- 7. Verify Phase 3 return/overdue schema, uniqueness constraints & RPC enforcement
+do $$
+begin
+  if not exists (
+    select 1 from pg_indexes
+    where schemaname = 'public' and indexname = 'uq_pending_loan_extension_per_loan'
+  ) then
+    raise exception 'FAIL: uq_pending_loan_extension_per_loan missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_indexes
+    where schemaname = 'public' and indexname = 'uq_active_system_borrow_lock_per_loan'
+  ) then
+    raise exception 'FAIL: uq_active_system_borrow_lock_per_loan missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc where proname = 'run_overdue_and_reminder_sweep' and pronamespace = 'public'::regnamespace
+  ) then
+    raise exception 'FAIL: run_overdue_and_reminder_sweep function missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc where proname = 'send_loan_nudge' and pronamespace = 'public'::regnamespace
+  ) then
+    raise exception 'FAIL: send_loan_nudge function missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc where proname = 'request_loan_extension' and pronamespace = 'public'::regnamespace
+  ) then
+    raise exception 'FAIL: request_loan_extension function missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc where proname = 'respond_loan_extension' and pronamespace = 'public'::regnamespace
+  ) then
+    raise exception 'FAIL: respond_loan_extension function missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc where proname = 'assert_borrow_eligible' and pronamespace = 'public'::regnamespace
+  ) then
+    raise exception 'FAIL: assert_borrow_eligible function missing';
+  end if;
+end $$;
+
 rollback;
