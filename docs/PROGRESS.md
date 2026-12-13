@@ -98,7 +98,12 @@
   - [x] Added 7-day overdue auto-flagging (`admin_flagged_overdue_at` + `'admin_overdue_7d'` admin alerts) and `AdminPage` Long-Overdue queue
   - [x] Enforced concurrency-safe `assert_borrow_eligible()` (`FOR UPDATE` row lock) for overdue lock, `max_active_borrows`, and new-user low-value tier limit (`ItemDetailPage` + `PostRequestPage` banners)
   - [x] Added Phase 3 unit, React Testing Library, SQL schema/RLS checks, and 2-user Playwright E2E coverage
-- [ ] **Accountability Phase 4 – Disputes & Appeals (Evidence Timeline, SLA, Different-Admin Appeals, Retention)**
+- [x] **Accountability Phase 4 – Disputes, Evidence, Appeals & Retention (`0016_accountability_phase4_disputes.sql`)**
+  - [x] Added `loan_disputes` table, `listings.is_frozen_dispute`, `loans.is_item_permanently_lost`, private `dispute-evidence` storage bucket (`<=512 KB`, participant/admin RLS, purge-aware), and `sanctions_dispute_id_fkey`
+  - [x] Added `open_loan_dispute()` (active/overdue or within configurable `48h` post-return window, freezing listing), `respond_to_loan_dispute()` (`48h` defense window), and identical Shared Evidence Summary view on `LoanDetailPage`
+  - [x] Added `admin_decide_dispute()` (SLA deadline, fixed outcomes, written reason required, frivolous `-10` penalty, item-lost toggle, per-user dispute stats via `admin_get_user_dispute_stats()`)
+  - [x] Added single `appeal_dispute_decision()` + `admin_decide_appeal()` enforcing DB CHECK & server rejection (`appeal_decided_by <> decided_by`) with append-only Karma reconciliation
+  - [x] Restricted `loan_messages` RLS away from blanket admin reads, adding audited `admin_get_dispute_chat()` (`view_dispute_chat`), `closed_dispute_retention_days` purge, and anonymizing `delete_my_account()` dispute scrubbing while retaining outcomes
 - [ ] **Accountability Phase 5 – Karma Stake Hold / Release / Forfeit**
 - [ ] **Accountability Phase 6 – Trust Visibility, Sanction Ladder, Anti-Abuse & Money Safeguard**
 - [ ] **Accountability Phase 7 – Full Security, Time-Based, Concurrency, Abuse & Playwright E2E Hardening**
@@ -137,5 +142,5 @@ See [PRE_DEPLOY_AUDIT_HANDOFF.md](./PRE_DEPLOY_AUDIT_HANDOFF.md) for the full is
 ## Handoff Context (For Claude / Codex / Teammates)
 If you are continuing this project in a fresh session:
 1. Confirm you are on branch `feature/accountability` (`git status` & `git log -n 6 --oneline`) — `main` stays untouched while Accountability Phases 4–7 are completed.
-2. Read `docs/ACCOUNTABILITY_DESIGN.md` and apply migrations in sequence through `supabase/migrations/0015_accountability_phase3_return_overdue.sql` in Supabase SQL Editor.
+2. Read `docs/ACCOUNTABILITY_DESIGN.md` and apply migrations in sequence through `supabase/migrations/0016_accountability_phase4_disputes.sql` in Supabase SQL Editor.
 3. Remember to keep every change gated by `npm run lint && npm run typecheck && npm test && npm run build && npm run security:audit`.

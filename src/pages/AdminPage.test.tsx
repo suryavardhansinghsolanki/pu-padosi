@@ -14,6 +14,17 @@ const updatePolicySpy = vi.fn().mockResolvedValue({
   updated_by: 'admin-1',
   updated_at: '2026-12-12T00:00:00Z',
 });
+const decideDisputeSpy = vi.fn().mockResolvedValue({});
+const decideAppealSpy = vi.fn().mockResolvedValue({});
+const inspectChatSpy = vi.fn().mockResolvedValue([
+  {
+    id: 'msg-d1',
+    loan_id: 'loan-disp-1',
+    sender_id: 'borrower-1',
+    body_masked: 'Meeting near Library [phone hidden]',
+    created_at: '2026-12-12T09:00:00Z',
+  },
+]);
 
 vi.mock('../contexts/useAuth', () => ({
   useAuth: () => ({
@@ -48,6 +59,9 @@ vi.mock('../lib/admin', () => ({
     users: [],
     reports: [],
     disputedLoans: [],
+    loanDisputes: [],
+    disputeLoansById: {},
+    disputeStatsByUser: {},
     overdueFlaggedLoans: [],
     disputePickupHandovers: {},
     listings: [],
@@ -80,6 +94,9 @@ vi.mock('../lib/admin', () => ({
   }),
   adminResolveReport: vi.fn(),
   adminResolveDispute: vi.fn(),
+  adminDecideDispute: (...args: unknown[]) => decideDisputeSpy(...args),
+  adminDecideAppeal: (...args: unknown[]) => decideAppealSpy(...args),
+  adminGetDisputeChat: (...args: unknown[]) => inspectChatSpy(...args),
   adminSetListingHidden: vi.fn(),
   adminSetUserSuspended: vi.fn(),
   adminAddZone: vi.fn(),
@@ -125,6 +142,9 @@ describe('AdminPage Phase 1 Accountability Config', () => {
       users: [],
       reports: [],
       disputedLoans: [],
+      loanDisputes: [],
+      disputeLoansById: {},
+      disputeStatsByUser: {},
       overdueFlaggedLoans: [
         {
           id: 'loan-over-7',
@@ -169,5 +189,173 @@ describe('AdminPage Phase 1 Accountability Config', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('TI-84 Graphing Calculator')).toBeInTheDocument();
     expect(screen.getByText(/8d overdue/i)).toBeInTheDocument();
+  });
+
+  it('enforces fixed outcomes, audited chat access, and different-admin appeal block', async () => {
+    const adminModule = await import('../lib/admin');
+    vi.mocked(adminModule.fetchAdminSnapshot).mockResolvedValue({
+      users: [],
+      reports: [],
+      disputedLoans: [],
+      loanDisputes: [
+        {
+          id: 'disp-open-1',
+          loan_id: 'loan-disp-1',
+          opened_by: 'lender-1',
+          against_user_id: 'borrower-1',
+          category: 'damage',
+          description: 'Screen cracked upon return',
+          opener_photo_paths: [],
+          response_deadline: new Date(Date.now() + 24 * 3_600_000).toISOString(),
+          responded_by: 'borrower-1',
+          response_text: 'Crack existed at pickup',
+          respondent_photo_paths: [],
+          responded_at: '2026-12-12T10:00:00Z',
+          sla_deadline: new Date(Date.now() + 18 * 3_600_000).toISOString(),
+          status: 'awaiting_admin',
+          outcome: null,
+          fault_party: null,
+          suspension_days: null,
+          is_frivolous: false,
+          decision_reason: null,
+          decided_by: null,
+          decided_at: null,
+          appeal_count: 0,
+          appealed_by: null,
+          appeal_reason: null,
+          appealed_at: null,
+          appeal_outcome: null,
+          appeal_fault_party: null,
+          appeal_suspension_days: null,
+          appeal_is_frivolous: false,
+          appeal_decision_reason: null,
+          appeal_decided_by: null,
+          appeal_decided_at: null,
+          evidence_purge_after: null,
+          evidence_purged_at: null,
+          created_at: '2026-12-12T08:00:00Z',
+          updated_at: '2026-12-12T10:00:00Z',
+        },
+        {
+          id: 'disp-appeal-same-admin',
+          loan_id: 'loan-disp-2',
+          opened_by: 'lender-2',
+          against_user_id: 'borrower-2',
+          category: 'loss',
+          description: 'Lost lab goggles',
+          opener_photo_paths: [],
+          response_deadline: '2026-12-10T10:00:00Z',
+          responded_by: null,
+          response_text: null,
+          respondent_photo_paths: [],
+          responded_at: null,
+          sla_deadline: new Date(Date.now() + 12 * 3_600_000).toISOString(),
+          status: 'appealed',
+          outcome: 'karma_penalty',
+          fault_party: 'borrower',
+          suspension_days: null,
+          is_frivolous: false,
+          decision_reason: 'Item was not returned',
+          decided_by: 'admin-1',
+          decided_at: '2026-12-11T10:00:00Z',
+          appeal_count: 1,
+          appealed_by: 'borrower-2',
+          appeal_reason: 'Left it at hostel reception',
+          appealed_at: '2026-12-12T10:00:00Z',
+          appeal_outcome: null,
+          appeal_fault_party: null,
+          appeal_suspension_days: null,
+          appeal_is_frivolous: false,
+          appeal_decision_reason: null,
+          appeal_decided_by: null,
+          appeal_decided_at: null,
+          evidence_purge_after: null,
+          evidence_purged_at: null,
+          created_at: '2026-12-10T08:00:00Z',
+          updated_at: '2026-12-12T10:00:00Z',
+        },
+      ],
+      disputeLoansById: {
+        'loan-disp-1': {
+          id: 'loan-disp-1',
+          listing_id: 'l1',
+          request_id: null,
+          lender_id: 'lender-1',
+          borrower_id: 'borrower-1',
+          item_title: 'Casio Scientific Calculator',
+          estimated_value_inr: 900,
+          meetup_point_id: null,
+          borrower_note: '',
+          status: 'disputed',
+          due_at: '2026-12-12T18:00:00Z',
+          accepted_at: null,
+          handed_over_at: null,
+          returned_at: null,
+          dispute_reason: 'damage',
+          created_at: '2026-12-12T07:00:00Z',
+          updated_at: '2026-12-12T08:00:00Z',
+        },
+      },
+      disputeStatsByUser: {
+        'lender-1': {
+          user_id: 'lender-1',
+          total_loans: 5,
+          disputes_opened: 1,
+          disputes_against: 0,
+          frivolous_count: 0,
+          fault_count: 0,
+          dispute_rate_pct: 20,
+        },
+      },
+      overdueFlaggedLoans: [],
+      disputePickupHandovers: {},
+      listings: [],
+      zones: [],
+      departments: [],
+      meetupPoints: [],
+      policyConfig: [],
+      auditLogs: [],
+    });
+
+    render(
+      <MemoryRouter>
+        <AdminPage />
+      </MemoryRouter>,
+    );
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Reports \(2\)/i }));
+
+    expect(await screen.findByText(/SLA: 18h remaining/i)).toBeInTheDocument();
+    expect(screen.getByText(/Reference Value \(Not Compensation\): ₹900/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 opened • 0 frivolous \(20% rate\)/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/You decided the initial ruling — a different admin must review this appeal/i),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole('button', { name: /Inspect Audited Dispute Chat/i })[0]!);
+    expect(inspectChatSpy).toHaveBeenCalledWith('loan-disp-1');
+    expect(await screen.findByText(/Meeting near Library \[phone hidden\]/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Fixed Outcome/i), {
+      target: { value: 'temp_suspension' },
+    });
+    await user.type(
+      screen.getByPlaceholderText(/Required written decision reason/i),
+      'Confirmed crack in return photo compared to pickup.',
+    );
+    await user.click(screen.getByRole('button', { name: /Submit Dispute Decision/i }));
+
+    await waitFor(() => {
+      expect(decideDisputeSpy).toHaveBeenCalledWith({
+        disputeId: 'disp-open-1',
+        outcome: 'temp_suspension',
+        faultParty: 'borrower',
+        suspensionDays: 7,
+        decisionReason: 'Confirmed crack in return photo compared to pickup.',
+        isFrivolous: false,
+        markItemLost: false,
+      });
+    });
   });
 });
