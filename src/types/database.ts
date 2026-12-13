@@ -103,6 +103,7 @@ export interface Listing {
   accessories?: string[];
   max_duration_hours: number | null;
   is_available: boolean;
+  is_frozen_dispute?: boolean;
   is_hidden: boolean;
   deleted_at: string | null;
   created_at: string;
@@ -188,6 +189,8 @@ export interface Loan {
   cancelled_at?: string | null;
   cancellation_reason?: string | null;
   dispute_reason: string | null;
+  dispute_fault_user_id?: string | null;
+  is_item_permanently_lost?: boolean;
   last_nudged_at?: string | null;
   extension_count?: number;
   admin_flagged_overdue_at?: string | null;
@@ -247,6 +250,82 @@ export interface LoanExtensionRecord {
   responded_by: string | null;
   responded_at: string | null;
   created_at: string;
+}
+
+export type DisputeCategory =
+  | 'damage'
+  | 'loss'
+  | 'missing_accessory'
+  | 'not_received'
+  | 'not_as_described'
+  | 'asked_for_money'
+  | 'other';
+
+export type DisputeStatus =
+  | 'open'
+  | 'awaiting_admin'
+  | 'decided'
+  | 'appealed'
+  | 'appeal_decided';
+
+export type DisputeOutcome =
+  | 'no_fault'
+  | 'warning'
+  | 'karma_penalty'
+  | 'temp_suspension'
+  | 'ban';
+
+export type DisputeFaultParty = 'none' | 'borrower' | 'lender';
+
+export interface LoanDisputeRecord {
+  id: string;
+  loan_id: string;
+  opened_by: string;
+  against_user_id: string;
+  category: DisputeCategory;
+  description: string;
+  opener_photo_paths: string[];
+  openerPhotoUrls?: string[];
+  response_deadline: string;
+  responded_by: string | null;
+  response_text: string | null;
+  respondent_photo_paths: string[];
+  respondentPhotoUrls?: string[];
+  responded_at: string | null;
+  sla_deadline: string;
+  status: DisputeStatus;
+  outcome: DisputeOutcome | null;
+  fault_party: DisputeFaultParty | null;
+  suspension_days: number | null;
+  is_frivolous: boolean;
+  decision_reason: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  appeal_count: number;
+  appealed_by: string | null;
+  appeal_reason: string | null;
+  appealed_at: string | null;
+  appeal_outcome: DisputeOutcome | null;
+  appeal_fault_party: DisputeFaultParty | null;
+  appeal_suspension_days: number | null;
+  appeal_is_frivolous: boolean;
+  appeal_decision_reason: string | null;
+  appeal_decided_by: string | null;
+  appeal_decided_at: string | null;
+  evidence_purge_after: string | null;
+  evidence_purged_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UserDisputeStats {
+  user_id: string;
+  total_loans: number;
+  disputes_opened: number;
+  disputes_against: number;
+  frivolous_count: number;
+  fault_count: number;
+  dispute_rate_pct: number;
 }
 
 export interface HandoverQrPayload {

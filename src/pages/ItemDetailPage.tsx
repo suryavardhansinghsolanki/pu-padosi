@@ -116,7 +116,9 @@ export function ItemDetailPage() {
   }, [id, user]);
 
   const isOwner = Boolean(user && listing && user.id === listing.owner_id);
-  const effectivelyAvailable = listing ? isListingEffectivelyAvailable(listing) : false;
+  const effectivelyAvailable = listing
+    ? isListingEffectivelyAvailable(listing) && !listing.is_frozen_dispute
+    : false;
   const newUserValueBlocked = Boolean(
     eligibility &&
       !eligibility.is_full_access &&
@@ -305,9 +307,9 @@ export function ItemDetailPage() {
                 {listing.estimated_value_inr != null && (
                   <span
                     className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700"
-                    title="Declared original value for damage or loss claim reference"
+                    title="Informational reference value only — not compensation, deposit, or insurance"
                   >
-                    Est. Value: ₹{listing.estimated_value_inr.toLocaleString('en-IN')}
+                    Ref. Value (Not Comp.): ₹{listing.estimated_value_inr.toLocaleString('en-IN')}
                   </span>
                 )}
               </div>
@@ -552,7 +554,9 @@ export function ItemDetailPage() {
                     </form>
                   ) : (
                     <div className="rounded-xl bg-slate-100 p-3 text-xs text-slate-600">
-                      This item is currently lent out or marked unavailable by the owner.
+                      {listing.is_frozen_dispute
+                        ? 'This item is temporarily frozen while a dispute is under admin review.'
+                        : 'This item is currently lent out or marked unavailable by the owner.'}
                     </div>
                   )}
 

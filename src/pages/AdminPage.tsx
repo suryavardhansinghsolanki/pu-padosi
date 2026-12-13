@@ -26,6 +26,9 @@ import {
   adminAddDepartment,
   adminAddMeetupPoint,
   adminAddZone,
+  adminDecideAppeal,
+  adminDecideDispute,
+  adminGetDisputeChat,
   adminResolveDispute,
   adminResolveReport,
   adminSetListingHidden,
@@ -34,6 +37,13 @@ import {
   fetchAdminSnapshot,
   type AdminSnapshot,
 } from '../lib/admin';
+import { DISPUTE_OUTCOME_OPTIONS, getDisputeSlaStatus } from '../lib/disputes';
+import type {
+  DisputeFaultParty,
+  DisputeOutcome,
+  LoanDisputeRecord,
+  LoanMessage,
+} from '../types/database';
 
 type AdminTab = 'users' | 'reports' | 'listings' | 'config';
 
@@ -44,6 +54,9 @@ export function AdminPage() {
     users: [],
     reports: [],
     disputedLoans: [],
+    loanDisputes: [],
+    disputeLoansById: {},
+    disputeStatsByUser: {},
     overdueFlaggedLoans: [],
     disputePickupHandovers: {},
     listings: [],
@@ -53,6 +66,14 @@ export function AdminPage() {
     policyConfig: [],
     auditLogs: [],
   });
+  const [outcomeDrafts, setOutcomeDrafts] = useState<Record<string, DisputeOutcome>>({});
+  const [faultDrafts, setFaultDrafts] = useState<Record<string, DisputeFaultParty>>({});
+  const [suspensionDaysDrafts, setSuspensionDaysDrafts] = useState<Record<string, string>>({});
+  const [reasonDrafts, setReasonDrafts] = useState<Record<string, string>>({});
+  const [frivolousDrafts, setFrivolousDrafts] = useState<Record<string, boolean>>({});
+  const [lostDrafts, setLostDrafts] = useState<Record<string, boolean>>({});
+  const [chatLogsByLoanId, setChatLogsByLoanId] = useState<Record<string, LoanMessage[]>>({});
+  const [chatOpenLoanId, setChatOpenLoanId] = useState<string | null>(null);
   const [policyDrafts, setPolicyDrafts] = useState<Record<string, string>>({});
   const [policyReason, setPolicyReason] = useState('');
   const [userSearch, setUserSearch] = useState('');
@@ -141,6 +162,75 @@ export function AdminPage() {
   }
 
   const openReportsCount = snapshot.reports.filter((r) => r.status === 'open').length;
+  const pendingLoanDisputes = snapshot.loanDisputes.filter((d) =>
+    d.status === 'open' || d.status === 'awaiting_admin' || d.status === 'appealed',
+  );
+  const trackedDisputeLoanIds = new Set(snapshot.loanDisputes.map((d) => d.loan_id));
+  const untrackedLegacyDisputes = snapshot.disputedLoans.filter(
+    (l) => !trackedDisputeLoanIds.has(l.id),
+  );
+  const activeDisputesCount =
+    snapshot.loanDisputes.length > 0
+      ? pendingLoanDisputes.length + untrackedLegacyDisputes.length
+      : snapshot.disputedLoans.length;
+
+  async function handleInspectDisputeChat(loanId: string) {
+    if (chatOpenLoanId === loanId) {
+      setChatOpenLoanId(null);
+      return;
+    }
+    setBusyId(`chat-${loanId}`);
+    setError(null);
+    try {
+      const msgs = await adminGetDisputeChat(loanId);
+      setChatLogsByLoanId((prev) => ({ ...prev, [loanId]: msgs }));
+      setChatOpenLoanId(loanId);
+      await loadSnapshot();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not inspect dispute chat.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleSubmitStructuredDisputeDecision(d: LoanDisputeRecord) {
+    const outcome = outcomeDrafts[d.id] ?? 'no_fault';
+    const faultParty = outcome === 'no_fault' ? 'none' : (faultDrafts[d.id] ?? 'borrower');
+    const daysNum = Number(suspensionDaysDrafts[d.id] ?? '7');
+    const reason = (reasonDrafts[d.id] ?? '').trim();
+    const isFrivolous = Boolean(frivolousDrafts[d.id]);
+    const markItemLost = Boolean(lostDrafts[d.id]);
+
+    if (reason.length < 5) {
+      setError('Written decision reason (at least 5 characters) is required.');
+      return;
+    }
+
+    await runAction(d.id, async () => {
+      if (d.status === 'appealed') {
+        await adminDecideAppeal({
+          disputeId: d.id,
+          outcome,
+          faultParty,
+          suspensionDays: outcome === 'temp_suspension' ? daysNum : null,
+          appealDecisionReason: reason,
+          isFrivolous,
+          markItemLost,
+        });
+      } else {
+        await adminDecideDispute({
+          disputeId: d.id,
+          outcome,
+          faultParty,
+          suspensionDays: outcome === 'temp_suspension' ? daysNum : null,
+          decisionReason: reason,
+          isFrivolous,
+          markItemLost,
+        });
+      }
+      setReasonDrafts((prev) => ({ ...prev, [d.id]: '' }));
+    });
+  }
 
   return (
     <AppShell title="Admin Portal">
@@ -178,7 +268,7 @@ export function AdminPage() {
           <div className="rounded-xl border border-slate-200 bg-pu-surface p-3 text-xs">
             <p className="text-slate-500">Disputed Loans</p>
             <p className="mt-0.5 text-xl font-extrabold text-amber-700">
-              {loading ? '...' : snapshot.disputedLoans.length}
+              {loading ? '...' : activeDisputesCount}
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-pu-surface p-3 text-xs">
@@ -202,7 +292,7 @@ export function AdminPage() {
               { id: 'users', label: 'Users', icon: Users },
               {
                 id: 'reports',
-                label: `Reports (${openReportsCount + snapshot.overdueFlaggedLoans.length})`,
+                label: `Reports (${openReportsCount + activeDisputesCount + snapshot.overdueFlaggedLoans.length})`,
                 icon: Flag,
               },
               { id: 'listings', label: 'Listings', icon: Package },
@@ -335,79 +425,405 @@ export function AdminPage() {
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
             <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <AlertTriangle className="h-4 w-4 text-amber-600" />
-              Disputed Loans ({snapshot.disputedLoans.length})
+              Disputed Loans &amp; Appeals Queue ({activeDisputesCount} active)
             </h2>
-            {snapshot.disputedLoans.length === 0 ? (
-              <p className="mt-2 text-xs text-slate-500">No active loan disputes.</p>
+            {snapshot.loanDisputes.length === 0 && untrackedLegacyDisputes.length === 0 ? (
+              <p className="mt-2 text-xs text-slate-500">No loan disputes recorded yet.</p>
             ) : (
-              <div className="mt-3 space-y-3">
-                {snapshot.disputedLoans.map((loan) => {
+              <div className="mt-3 space-y-4">
+                {snapshot.loanDisputes.map((d) => {
+                  const loan = snapshot.disputeLoansById[d.loan_id];
+                  const pickupMethod = snapshot.disputePickupHandovers[d.loan_id]?.method ?? 'qr';
+                  const sla = getDisputeSlaStatus(d.sla_deadline);
+                  const openerStats = snapshot.disputeStatsByUser[d.opened_by];
+                  const peerStats = snapshot.disputeStatsByUser[d.against_user_id];
+                  const selectedOutcome = outcomeDrafts[d.id] ?? 'no_fault';
+                  const selectedFault =
+                    selectedOutcome === 'no_fault' ? 'none' : (faultDrafts[d.id] ?? 'borrower');
+                  const isOpenOrAppeal =
+                    d.status === 'open' || d.status === 'awaiting_admin' || d.status === 'appealed';
+                  const isSameAdminBlocked =
+                    d.status === 'appealed' && d.decided_by === profile?.id;
+                  const canJudge = isOpenOrAppeal && !isSameAdminBlocked;
+
+                  return (
+                    <div
+                      key={d.id}
+                      className={`space-y-3 rounded-xl border p-4 text-xs ${
+                        d.status === 'appealed'
+                          ? 'border-amber-300 bg-amber-50/70'
+                          : isOpenOrAppeal
+                            ? 'border-red-200 bg-red-50/60'
+                            : 'border-slate-200 bg-pu-surface/50'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-extrabold text-slate-900">
+                            {loan?.item_title ?? 'Loan Dispute'}
+                          </p>
+                          <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-800">
+                            {d.category.replace(/_/g, ' ')}
+                          </span>
+                          <span className="rounded-full bg-pu-navy px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+                            {d.status.replace(/_/g, ' ')}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {isOpenOrAppeal && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                sla.breached
+                                  ? 'bg-red-700 text-white'
+                                  : 'bg-amber-200 text-amber-950'
+                              }`}
+                            >
+                              {sla.label}
+                            </span>
+                          )}
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              pickupMethod === 'lender_attested'
+                                ? 'bg-amber-200 text-amber-950'
+                                : 'bg-green-100 text-green-800'
+                            }`}
+                          >
+                            Method: {pickupMethod}
+                          </span>
+                        </div>
+                      </div>
+
+                      {loan?.estimated_value_inr != null && (
+                        <p className="font-semibold text-red-800">
+                          Reference Value (Not Compensation): ₹
+                          {loan.estimated_value_inr.toLocaleString('en-IN')}
+                        </p>
+                      )}
+
+                      {(openerStats || peerStats) && (
+                        <div className="flex flex-wrap gap-3 rounded-lg bg-white/80 px-2.5 py-1.5 text-[11px] text-slate-600">
+                          {openerStats && (
+                            <span>
+                              <strong>Opener stats:</strong> {openerStats.disputes_opened} opened •{' '}
+                              {openerStats.frivolous_count} frivolous ({openerStats.dispute_rate_pct}%
+                              rate)
+                            </span>
+                          )}
+                          {peerStats && (
+                            <span>
+                              <strong>Peer stats:</strong> {peerStats.disputes_against} against •{' '}
+                              {peerStats.fault_count} ruled at fault ({peerStats.dispute_rate_pct}%
+                              rate)
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="space-y-1.5 rounded-lg bg-white p-3">
+                        <p className="text-slate-800">
+                          <strong>Opener Statement:</strong> {d.description}
+                        </p>
+                        {d.openerPhotoUrls && d.openerPhotoUrls.length > 0 && (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {d.openerPhotoUrls.map((url, idx) => (
+                              <img
+                                key={url}
+                                src={url}
+                                alt={`Opener proof ${idx + 1}`}
+                                className="h-14 w-14 rounded-md object-cover"
+                              />
+                            ))}
+                          </div>
+                        )}
+                        {d.response_text && (
+                          <p className="pt-1 text-slate-800">
+                            <strong>Peer Counter-Statement:</strong> {d.response_text}
+                          </p>
+                        )}
+                        {d.respondentPhotoUrls && d.respondentPhotoUrls.length > 0 && (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {d.respondentPhotoUrls.map((url, idx) => (
+                              <img
+                                key={url}
+                                src={url}
+                                alt={`Peer proof ${idx + 1}`}
+                                className="h-14 w-14 rounded-md object-cover"
+                              />
+                            ))}
+                          </div>
+                        )}
+                        {d.appeal_reason && (
+                          <p className="pt-1 font-medium text-amber-900">
+                            <strong>Appeal Reason:</strong> {d.appeal_reason}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        <Link
+                          to={`/loans/${d.loan_id}`}
+                          className="rounded-lg border border-pu-navy/30 bg-white px-3 py-1.5 font-bold text-pu-navy hover:bg-pu-navy-soft"
+                        >
+                          Open Full Timeline
+                        </Link>
+                        {!d.evidence_purged_at && (
+                          <button
+                            type="button"
+                            disabled={busyId === `chat-${d.loan_id}`}
+                            onClick={() => void handleInspectDisputeChat(d.loan_id)}
+                            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-bold text-slate-700 hover:bg-slate-50"
+                          >
+                            {chatOpenLoanId === d.loan_id
+                              ? 'Hide Chat Transcript'
+                              : 'Inspect Audited Dispute Chat'}
+                          </button>
+                        )}
+                      </div>
+
+                      {chatOpenLoanId === d.loan_id && (
+                        <div className="space-y-1 rounded-lg border border-slate-200 bg-white p-3 text-[11px]">
+                          <p className="font-bold text-pu-navy">
+                            Disputed Loan Chat Log (Access Audit-Logged)
+                          </p>
+                          {(chatLogsByLoanId[d.loan_id] ?? []).length === 0 ? (
+                            <p className="text-slate-500">No chat messages on this loan.</p>
+                          ) : (
+                            (chatLogsByLoanId[d.loan_id] ?? []).map((m) => (
+                              <p key={m.id} className="text-slate-700">
+                                <span className="font-semibold text-slate-500">
+                                  {new Date(m.created_at).toLocaleString('en-IN')}:
+                                </span>{' '}
+                                {m.body_masked}
+                              </p>
+                            ))
+                          )}
+                        </div>
+                      )}
+
+                      {isSameAdminBlocked && (
+                        <div className="rounded-lg border border-amber-300 bg-amber-100 p-2.5 font-semibold text-amber-950">
+                          You decided the initial ruling — a different admin must review this
+                          appeal.
+                        </div>
+                      )}
+
+                      {canJudge && (
+                        <div className="space-y-2.5 border-t border-slate-200/80 pt-3">
+                          <div className="grid gap-2 sm:grid-cols-3">
+                            <div>
+                              <label
+                                htmlFor={`outcome-${d.id}`}
+                                className="block text-[11px] font-bold text-slate-700"
+                              >
+                                Fixed Outcome
+                              </label>
+                              <select
+                                id={`outcome-${d.id}`}
+                                value={selectedOutcome}
+                                onChange={(e) =>
+                                  setOutcomeDrafts((prev) => ({
+                                    ...prev,
+                                    [d.id]: e.target.value as DisputeOutcome,
+                                  }))
+                                }
+                                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                              >
+                                {DISPUTE_OUTCOME_OPTIONS.map((opt) => (
+                                  <option key={opt.id} value={opt.id}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            {selectedOutcome !== 'no_fault' && (
+                              <div>
+                                <label
+                                  htmlFor={`fault-${d.id}`}
+                                  className="block text-[11px] font-bold text-slate-700"
+                                >
+                                  Fault Party
+                                </label>
+                                <select
+                                  id={`fault-${d.id}`}
+                                  value={selectedFault}
+                                  onChange={(e) =>
+                                    setFaultDrafts((prev) => ({
+                                      ...prev,
+                                      [d.id]: e.target.value as DisputeFaultParty,
+                                    }))
+                                  }
+                                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                                >
+                                  <option value="borrower">Borrower</option>
+                                  <option value="lender">Lender</option>
+                                </select>
+                              </div>
+                            )}
+
+                            {selectedOutcome === 'temp_suspension' && (
+                              <div>
+                                <label
+                                  htmlFor={`days-${d.id}`}
+                                  className="block text-[11px] font-bold text-slate-700"
+                                >
+                                  Suspension Days
+                                </label>
+                                <input
+                                  id={`days-${d.id}`}
+                                  type="number"
+                                  min={1}
+                                  max={365}
+                                  value={suspensionDaysDrafts[d.id] ?? '7'}
+                                  onChange={(e) =>
+                                    setSuspensionDaysDrafts((prev) => ({
+                                      ...prev,
+                                      [d.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap gap-4">
+                            <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-700">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(frivolousDrafts[d.id])}
+                                onChange={(e) =>
+                                  setFrivolousDrafts((prev) => ({
+                                    ...prev,
+                                    [d.id]: e.target.checked,
+                                  }))
+                                }
+                                className="h-4 w-4 rounded border-slate-300"
+                              />
+                              Mark dispute frivolous / false (-10 Karma on reporter)
+                            </label>
+                            <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-700">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(lostDrafts[d.id])}
+                                onChange={(e) =>
+                                  setLostDrafts((prev) => ({
+                                    ...prev,
+                                    [d.id]: e.target.checked,
+                                  }))
+                                }
+                                className="h-4 w-4 rounded border-slate-300"
+                              />
+                              Keep item permanently unavailable (Lost / Ruined)
+                            </label>
+                          </div>
+
+                          <textarea
+                            rows={2}
+                            value={reasonDrafts[d.id] ?? ''}
+                            onChange={(e) =>
+                              setReasonDrafts((prev) => ({ ...prev, [d.id]: e.target.value }))
+                            }
+                            placeholder="Required written decision reason (notified to both sides and audit-logged)..."
+                            className="w-full rounded-lg border border-slate-300 bg-white p-2 text-xs"
+                          />
+
+                          <button
+                            type="button"
+                            disabled={busyId === d.id}
+                            onClick={() => void handleSubmitStructuredDisputeDecision(d)}
+                            className="rounded-lg bg-pu-navy px-4 py-2 font-bold text-white hover:bg-pu-navy-light disabled:opacity-50"
+                          >
+                            {d.status === 'appealed'
+                              ? 'Submit Appeal Ruling (2nd Admin)'
+                              : 'Submit Dispute Decision'}
+                          </button>
+                        </div>
+                      )}
+
+                      {!isOpenOrAppeal && d.decision_reason && (
+                        <div className="rounded-lg border border-slate-200 bg-white p-2.5 text-[11px] text-slate-600">
+                          <strong>Ruling ({d.outcome}):</strong> {d.decision_reason}
+                          {d.appeal_decision_reason && (
+                            <p className="mt-0.5 text-green-800">
+                              <strong>Appeal ({d.appeal_outcome}):</strong>{' '}
+                              {d.appeal_decision_reason}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {untrackedLegacyDisputes.map((loan) => {
                   const pickupMethod = snapshot.disputePickupHandovers[loan.id]?.method ?? 'qr';
                   return (
-                  <div
-                    key={loan.id}
-                    className="rounded-xl border border-red-200 bg-red-50/60 p-4 text-xs"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-bold text-slate-900">{loan.item_title}</p>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          pickupMethod === 'lender_attested'
-                            ? 'bg-amber-200 text-amber-950'
-                            : 'bg-green-100 text-green-800'
-                        }`}
-                      >
-                        Method: {pickupMethod}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-slate-700">
-                      Reason: {loan.dispute_reason ?? 'No reason provided'}
-                    </p>
-                    {loan.estimated_value_inr != null && (
-                      <p className="mt-0.5 font-semibold text-red-800">
-                        Declared Original Value (Claim Ref): ₹
-                        {loan.estimated_value_inr.toLocaleString('en-IN')}
+                    <div
+                      key={loan.id}
+                      className="rounded-xl border border-red-200 bg-red-50/60 p-4 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-bold text-slate-900">{loan.item_title}</p>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            pickupMethod === 'lender_attested'
+                              ? 'bg-amber-200 text-amber-950'
+                              : 'bg-green-100 text-green-800'
+                          }`}
+                        >
+                          Method: {pickupMethod}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-slate-700">
+                        Reason: {loan.dispute_reason ?? 'No reason provided'}
                       </p>
-                    )}
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        disabled={busyId === loan.id}
-                        onClick={() =>
-                          void runAction(loan.id, () =>
-                            adminResolveDispute(loan.id, 'borrower', 'Ruled against borrower'),
-                          )
-                        }
-                        className="rounded-lg bg-red-700 px-3 py-1.5 font-bold text-white"
-                      >
-                        Fault: Borrower (-15 Karma)
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === loan.id}
-                        onClick={() =>
-                          void runAction(loan.id, () =>
-                            adminResolveDispute(loan.id, 'lender', 'Ruled against lender'),
-                          )
-                        }
-                        className="rounded-lg bg-amber-700 px-3 py-1.5 font-bold text-white"
-                      >
-                        Fault: Lender (-15 Karma)
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === loan.id}
-                        onClick={() =>
-                          void runAction(loan.id, () =>
-                            adminResolveDispute(loan.id, 'none', 'Closed without penalty'),
-                          )
-                        }
-                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-bold text-slate-700"
-                      >
-                        Close (No Fault)
-                      </button>
+                      {loan.estimated_value_inr != null && (
+                        <p className="mt-0.5 font-semibold text-red-800">
+                          Reference Value (Not Compensation): ₹
+                          {loan.estimated_value_inr.toLocaleString('en-IN')}
+                        </p>
+                      )}
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={busyId === loan.id}
+                          onClick={() =>
+                            void runAction(loan.id, () =>
+                              adminResolveDispute(loan.id, 'borrower', 'Ruled against borrower'),
+                            )
+                          }
+                          className="rounded-lg bg-red-700 px-3 py-1.5 font-bold text-white"
+                        >
+                          Fault: Borrower (-15 Karma)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === loan.id}
+                          onClick={() =>
+                            void runAction(loan.id, () =>
+                              adminResolveDispute(loan.id, 'lender', 'Ruled against lender'),
+                            )
+                          }
+                          className="rounded-lg bg-amber-700 px-3 py-1.5 font-bold text-white"
+                        >
+                          Fault: Lender (-15 Karma)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === loan.id}
+                          onClick={() =>
+                            void runAction(loan.id, () =>
+                              adminResolveDispute(loan.id, 'none', 'Closed without penalty'),
+                            )
+                          }
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-bold text-slate-700"
+                        >
+                          Close (No Fault)
+                        </button>
+                      </div>
                     </div>
-                  </div>
                   );
                 })}
               </div>
