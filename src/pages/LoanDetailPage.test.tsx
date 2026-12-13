@@ -10,12 +10,16 @@ const respondAttestedSpy = vi.fn().mockResolvedValue({});
 const sendNudgeSpy = vi.fn().mockResolvedValue({});
 const requestExtensionSpy = vi.fn().mockResolvedValue({});
 const respondExtensionSpy = vi.fn().mockResolvedValue({});
+const openDisputeSpy = vi.fn().mockResolvedValue({});
+const appealDisputeSpy = vi.fn().mockResolvedValue({});
 
 let currentScenario:
   | 'checkin_noshow'
   | 'attested_pending'
   | 'overdue_borrower'
-  | 'lender_extension_pending' = 'checkin_noshow';
+  | 'lender_extension_pending'
+  | 'returned_within_window'
+  | 'dispute_decided_appeal' = 'checkin_noshow';
 
 vi.mock('../contexts/useAuth', () => ({
   useAuth: () => ({
@@ -102,8 +106,85 @@ vi.mock('../lib/accountability', () => ({
       updated_by: null,
       updated_at: '2026-12-12T00:00:00Z',
     },
+    {
+      key: 'dispute_window_after_return_hours',
+      value_json: 48,
+      value_type: 'integer',
+      description: 'Post-return dispute window',
+      min_int: 1,
+      max_int: 336,
+      updated_by: null,
+      updated_at: '2026-12-12T00:00:00Z',
+    },
+    {
+      key: 'max_appeals_per_decision',
+      value_json: 1,
+      value_type: 'integer',
+      description: 'Max appeals',
+      min_int: 0,
+      max_int: 3,
+      updated_by: null,
+      updated_at: '2026-12-12T00:00:00Z',
+    },
   ]),
 }));
+
+vi.mock('../lib/disputes', async () => {
+  const actual = await vi.importActual<typeof import('../lib/disputes')>('../lib/disputes');
+  return {
+    ...actual,
+    openLoanDispute: (...args: unknown[]) => openDisputeSpy(...args),
+    appealDisputeDecision: (...args: unknown[]) => appealDisputeSpy(...args),
+    fetchDisputesForLoan: vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        currentScenario === 'dispute_decided_appeal'
+          ? [
+              {
+                id: 'disp-1',
+                loan_id: 'loan-1',
+                opened_by: 'lender-1',
+                against_user_id: 'borrower-1',
+                category: 'damage',
+                description: 'Battery cover cracked upon return.',
+                opener_photo_paths: [],
+                openerPhotoUrls: [],
+                response_deadline: '2026-12-12T18:00:00Z',
+                responded_by: 'borrower-1',
+                response_text: 'Crack was minor wear already visible.',
+                respondent_photo_paths: [],
+                respondentPhotoUrls: [],
+                responded_at: '2026-12-12T10:00:00Z',
+                sla_deadline: '2026-12-13T10:00:00Z',
+                status: 'decided',
+                outcome: 'karma_penalty',
+                fault_party: 'borrower',
+                suspension_days: null,
+                is_frivolous: false,
+                decision_reason: 'Damage observed on return photo.',
+                decided_by: 'admin-1',
+                decided_at: '2026-12-12T12:00:00Z',
+                appeal_count: 0,
+                appealed_by: null,
+                appeal_reason: null,
+                appealed_at: null,
+                appeal_outcome: null,
+                appeal_fault_party: null,
+                appeal_suspension_days: null,
+                appeal_is_frivolous: false,
+                appeal_decision_reason: null,
+                appeal_decided_by: null,
+                appeal_decided_at: null,
+                evidence_purge_after: null,
+                evidence_purged_at: null,
+                created_at: '2026-12-12T08:00:00Z',
+                updated_at: '2026-12-12T12:00:00Z',
+              },
+            ]
+          : [],
+      ),
+    ),
+  };
+});
 
 vi.mock('../lib/loans', async () => {
   const actual = await vi.importActual<typeof import('../lib/loans')>('../lib/loans');
@@ -191,7 +272,10 @@ vi.mock('../lib/loans', async () => {
             ? 'handed_over'
             : currentScenario === 'overdue_borrower' || currentScenario === 'lender_extension_pending'
               ? 'overdue'
-              : 'accepted',
+              : currentScenario === 'returned_within_window' ||
+                  currentScenario === 'dispute_decided_appeal'
+                ? 'returned'
+                : 'accepted',
         last_nudged_at:
           currentScenario === 'lender_extension_pending'
             ? new Date(Date.now() - 2 * 3600 * 1000).toISOString()
@@ -200,7 +284,11 @@ vi.mock('../lib/loans', async () => {
         due_at: '2026-12-20T10:00:00Z',
         accepted_at: '2026-12-12T08:00:00Z',
         handed_over_at: null,
-        returned_at: null,
+        returned_at:
+          currentScenario === 'returned_within_window' ||
+          currentScenario === 'dispute_decided_appeal'
+            ? new Date(Date.now() - 6 * 3600 * 1000).toISOString()
+            : null,
         dispute_reason: null,
         created_at: '2026-12-12T08:00:00Z',
         updated_at: '2026-12-12T08:00:00Z',
@@ -296,6 +384,58 @@ describe('LoanDetailPage Phase 2 reliability UI', () => {
 
     await waitFor(() => {
       expect(respondExtensionSpy).toHaveBeenCalledWith('ext-1', true);
+    });
+  });
+
+  it('allows opening a structured dispute inside the 48h post-return window', async () => {
+    currentScenario = 'returned_within_window';
+    renderPage();
+
+    const openBtn = await screen.findByRole('button', { name: /Report \/ Open Dispute/i });
+    const user = userEvent.setup();
+    await user.click(openBtn);
+
+    expect(
+      screen.getByText(/Reference Value \(Not Compensation, Insurance, or Recovery\)/i),
+    ).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText(/Issue Category/i), 'missing_accessory');
+    await user.type(
+      screen.getByLabelText(/Describe what happened/i),
+      'Compass case missing inside pouch.',
+    );
+    await user.click(screen.getByRole('button', { name: /Submit Dispute/i }));
+
+    await waitFor(() => {
+      expect(openDisputeSpy).toHaveBeenCalledWith(
+        'loan-1',
+        'missing_accessory',
+        'Compass case missing inside pouch.',
+        [],
+      );
+    });
+  });
+
+  it('renders shared evidence and lets participant submit one appeal on a decided dispute', async () => {
+    currentScenario = 'dispute_decided_appeal';
+    renderPage();
+
+    expect(
+      await screen.findByText(/Shared Handover Evidence Summary \(Identical for Both Parties\)/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Damage observed on return photo./i)).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.type(
+      screen.getByLabelText(/Disagree\? File 1 Appeal/i),
+      'Pickup photo clearly shows pre-existing wear.',
+    );
+    await user.click(screen.getByRole('button', { name: /Appeal Decision/i }));
+
+    await waitFor(() => {
+      expect(appealDisputeSpy).toHaveBeenCalledWith(
+        'disp-1',
+        'Pickup photo clearly shows pre-existing wear.',
+      );
     });
   });
 });
