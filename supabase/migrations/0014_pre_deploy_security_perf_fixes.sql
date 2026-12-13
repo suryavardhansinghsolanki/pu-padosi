@@ -25,18 +25,25 @@ as $$
     and position('..' in lower(btrim(coalesce(email_input, '')))) = 0;
 $$;
 
-alter function public.contains_prohibited_item_terms(text, text)
-  set search_path = public;
-alter function public.mask_sensitive_contact_text(text)
-  set search_path = public;
-alter function public.is_valid_handover_photo_path(uuid, text, text)
-  set search_path = public;
-alter function public.prevent_row_mutation()
-  set search_path = public;
-alter function public.guard_sanctions_writes()
-  set search_path = public;
-alter function public.checklist_covers_snapshot(jsonb, jsonb)
-  set search_path = public;
+do $$
+declare
+  v_sig text;
+begin
+  foreach v_sig in array array[
+    'public.contains_prohibited_item_terms(text, text)',
+    'public.mask_sensitive_contact_text(text)',
+    'public.is_valid_handover_photo_path(uuid, text, text)',
+    'public.prevent_row_mutation()',
+    'public.guard_sanctions_writes()',
+    'public.checklist_covers_snapshot(jsonb, jsonb)'
+  ]
+  loop
+    if to_regprocedure(v_sig) is not null then
+      execute format('alter function %s set search_path = public', v_sig);
+    end if;
+  end loop;
+end
+$$;
 
 create or replace function public.is_verified_campus_user()
 returns boolean
@@ -448,51 +455,65 @@ create policy "Verified users submit reports"
   to authenticated
   with check (reporter_id = (select auth.uid()) and (select public.is_verified_campus_user()));
 
--- public.loan_events
-drop policy if exists "Loan participants or admins read loan events" on public.loan_events;
-create policy "Loan participants or admins read loan events"
-  on public.loan_events for select
-  to authenticated
-  using (
-    (select public.is_verified_campus_user())
-    and (
-      (select public.is_admin())
-      or exists (
-        select 1
-        from public.loans l
-        where l.id = loan_id
-          and (l.lender_id = (select auth.uid()) or l.borrower_id = (select auth.uid()))
-      )
-    )
-  );
+-- public.loan_events / public.sanctions / public.loan_checkins (applied conditionally if 0012/0013 exist)
+do $$
+begin
+  if to_regclass('public.loan_events') is not null then
+    execute 'drop policy if exists "Loan participants or admins read loan events" on public.loan_events';
+    execute $pol$
+      create policy "Loan participants or admins read loan events"
+        on public.loan_events for select
+        to authenticated
+        using (
+          (select public.is_verified_campus_user())
+          and (
+            (select public.is_admin())
+            or exists (
+              select 1
+              from public.loans l
+              where l.id = loan_id
+                and (l.lender_id = (select auth.uid()) or l.borrower_id = (select auth.uid()))
+            )
+          )
+        )
+    $pol$;
+  end if;
 
--- public.sanctions
-drop policy if exists "Users read own sanctions or admin reads all" on public.sanctions;
-create policy "Users read own sanctions or admin reads all"
-  on public.sanctions for select
-  to authenticated
-  using (
-    (user_id = (select auth.uid()) and (select public.is_verified_campus_user()))
-    or (select public.is_admin())
-  );
+  if to_regclass('public.sanctions') is not null then
+    execute 'drop policy if exists "Users read own sanctions or admin reads all" on public.sanctions';
+    execute $pol$
+      create policy "Users read own sanctions or admin reads all"
+        on public.sanctions for select
+        to authenticated
+        using (
+          (user_id = (select auth.uid()) and (select public.is_verified_campus_user()))
+          or (select public.is_admin())
+        )
+    $pol$;
+  end if;
 
--- public.loan_checkins
-drop policy if exists "Loan participants or admins read checkins" on public.loan_checkins;
-create policy "Loan participants or admins read checkins"
-  on public.loan_checkins for select
-  to authenticated
-  using (
-    (select public.is_verified_campus_user())
-    and (
-      (select public.is_admin())
-      or exists (
-        select 1
-        from public.loans l
-        where l.id = loan_id
-          and (l.lender_id = (select auth.uid()) or l.borrower_id = (select auth.uid()))
-      )
-    )
-  );
+  if to_regclass('public.loan_checkins') is not null then
+    execute 'drop policy if exists "Loan participants or admins read checkins" on public.loan_checkins';
+    execute $pol$
+      create policy "Loan participants or admins read checkins"
+        on public.loan_checkins for select
+        to authenticated
+        using (
+          (select public.is_verified_campus_user())
+          and (
+            (select public.is_admin())
+            or exists (
+              select 1
+              from public.loans l
+              where l.id = loan_id
+                and (l.lender_id = (select auth.uid()) or l.borrower_id = (select auth.uid()))
+            )
+          )
+        )
+    $pol$;
+  end if;
+end
+$$;
 
 -- storage.objects policies (InitPlan optimized)
 drop policy if exists "Campus users view listing photos" on storage.objects;
@@ -614,8 +635,19 @@ create index if not exists idx_loans_lender_status
 create index if not exists idx_loans_borrower_status
   on public.loans(borrower_id, status);
 
-create index if not exists idx_karma_ledger_user_type_exp
-  on public.karma_ledger(user_id, entry_type, expires_at);
+do $$
+begin
+  if exists (
+    select 1
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'karma_ledger'
+      and column_name = 'entry_type'
+  ) then
+    execute 'create index if not exists idx_karma_ledger_user_type_exp on public.karma_ledger(user_id, entry_type, expires_at)';
+  end if;
+end
+$$;
 
 create index if not exists idx_reports_reporter_created
   on public.reports(reporter_id, created_at desc);

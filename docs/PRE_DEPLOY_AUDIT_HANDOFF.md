@@ -46,8 +46,18 @@
 
 ---
 
-## 3. Manual Steps Still Required (External Dashboards)
+## 3. Final Launch Checklist (For `https://pu-padosi.vercel.app/` & Future `.com` Domain Move)
 
-1. **Apply Migration `0014` in Supabase SQL Editor** (`supabase/migrations/0014_pre_deploy_security_perf_fixes.sql`), then re-run `npm run verify:rls` and refresh Supabase Security & Performance Advisors.
-2. **Custom Domain & Auth/Email Config:** Point `pupadosi.com` & `www.pupadosi.com` DNS to Vercel, update Supabase URL Configuration (`Site URL` + `Redirect URLs`), verify custom sending domain (`pupadosi.com` SPF/DKIM) in Resend (replacing `onboarding@resend.dev`), and raise Supabase Auth OTP email rate limit above `2 emails/hr`.
-3. **Free-Tier Operational Mitigations:** Upgrade `zod` v3 -> v4 cleanly when ready; schedule a lightweight weekly read ping or Supabase manual check to avoid 7-day free-tier inactivity pausing; monitor 1 GB Storage & 100/day Resend free email cap.
+1. **Right Now (Vercel Staging `https://pu-padosi.vercel.app/`):**
+   - Run fixed [`supabase/migrations/0014_pre_deploy_security_perf_fixes.sql`](file:///d:/ADHVIT/Hackathon/Theme%20Like%20Poornima/supabase/migrations/0014_pre_deploy_security_perf_fixes.sql) in Supabase SQL Editor (now safe even if `0012`/`0013` functions/tables don't exist yet), or run in sequence `0013` -> `0014` -> `0015`.
+   - In Supabase Dashboard -> **Authentication -> URL Configuration**: add `https://pu-padosi.vercel.app` as Site URL and `https://pu-padosi.vercel.app/**` in Redirect URLs so staging OTP/session links work cleanly.
+   - Re-run `npm run verify:rls` and refresh Supabase **Security Advisor** & **Performance Advisor**.
+2. **Future Checklist When Switching to Custom `.com` Domain (`pupadosi.com` or Other):**
+   - Point DNS (`A` / `CNAME` records shown by Vercel) for root `.com` & `www.` to Vercel.
+   - Update `VITE_APP_URL` in Vercel Environment Variables to `https://<your-domain>` and trigger redeploy.
+   - Update Supabase **Authentication -> URL Configuration** (`Site URL` + `Redirect URLs`) to the new `.com` domain.
+   - Verify sending domain (SPF/DKIM DNS records) in **Resend** (replacing `onboarding@resend.dev`) and increase Supabase Auth email rate limit above `2 emails/hr`.
+   - Perform real-phone HTTPS camera QR handover smoke test and run Mobile Lighthouse on the final `.com` domain.
+3. **Post-Launch Maintenance:**
+   - Plan a clean `zod` v3 -> v4 upgrade PR (addresses the 1 high `npm audit --omit=dev` advisory `GHSA-mrhx-c7xc-m3w5`).
+   - Monitor Supabase free-tier 7-day inactivity pause, 1 GB storage quota, and Resend 100 emails/day free limit.

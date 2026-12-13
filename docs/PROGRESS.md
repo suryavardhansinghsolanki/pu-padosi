@@ -1,9 +1,10 @@
 # PU Padosi — Build Progress & Handoff Tracker
 
-**Last Updated:** 2026-12-12  
-**Active Branch:** `main` (`https://github.com/suryavardhansinghsolanki/pu-padosi.git`, Vercel Production auto-deploy)  
-**Current Completed Phase:** **Accountability Phases 1–2 + Pre-Deploy Security/Bug/Perf Audit (Code & Config Complete)**  
-**Current Remaining Step:** **Apply `0014_pre_deploy_security_perf_fixes.sql` in Supabase SQL Editor & finish `pupadosi.com` DNS / Resend SPF+DKIM**
+**Last Updated:** 2026-12-13  
+**Active Branch:** `main` (`https://github.com/suryavardhansinghsolanki/pu-padosi.git`)  
+**Current Live Staging URL:** `https://pu-padosi.vercel.app/` (Vercel auto-deploy via GitHub `main`)  
+**Current Completed Phase:** **Accountability Phases 1–3 + Pre-Deploy Audit (Vercel Staging Live)**  
+**Current Remaining Step:** **Apply SQL migrations (`0013`, fixed `0014`, `0015`) in Supabase SQL Editor; later execute `.com` Domain Migration Final Checklist (`docs/PRE_DEPLOY_AUDIT_HANDOFF.md`)**
 
 ---
 
@@ -122,10 +123,14 @@ See [PRE_DEPLOY_AUDIT_HANDOFF.md](./PRE_DEPLOY_AUDIT_HANDOFF.md) for the full is
   - [x] Configured `vite.config.ts` Workbox `runtimeCaching` with `NetworkOnly` for `https://*.supabase.co/**` and non-precache cache purge on logout in `src/contexts/AuthContext.tsx`
   - [x] Eliminated non-failing `act(...)` stderr warning in `src/App.test.tsx`; stabilized `playwright.config.ts` (`workers: 1`, `timeout: 90_000`) — all **8/8** Playwright 2-user E2E tests (Desktop Chrome + Mobile Pixel 7) pass
   - [x] Ran `npm audit --omit=dev` (1 high advisory on `zod <4.6.6`, major breaking v4 upgrade documented) and mobile Web Vitals probe on built `dist/` (`/` LCP `976 ms`, CLS `0`; `/login` LCP `440 ms`, CLS `0`)
-- [ ] **Manual Dashboard / DNS Steps Still Required on Live Accounts**
-  - [ ] Apply `supabase/migrations/0014_pre_deploy_security_perf_fixes.sql` in Supabase SQL Editor, then re-run `npm run verify:rls` & check Supabase Security/Performance Advisors
-  - [ ] Connect `pupadosi.com` + `www.pupadosi.com` in Vercel DNS, update Supabase Site/Redirect URLs, and verify Resend domain (SPF/DKIM) + increase Auth email rate limits
-  - [ ] Complete real-phone HTTPS camera QR smoke test & run final Mobile Lighthouse check against live production URL
+- [ ] **Final Checklist Before Custom `.com` Launch (`pupadosi.com` / Future Domain)**
+  - [x] Deployed initial live app on Vercel via GitHub (`https://pu-padosi.vercel.app/`) — keep Supabase `Site URL` & `Redirect URLs` pointing to `https://pu-padosi.vercel.app/**` during staging
+  - [ ] Apply `0013`, fixed `0014_pre_deploy_security_perf_fixes.sql`, and `0015` in Supabase SQL Editor, then re-run `npm run verify:rls` & check Supabase Security/Performance Advisors
+  - [ ] Connect custom `.com` domain (`pupadosi.com` + `www.pupadosi.com`) DNS records in Vercel when ready
+  - [ ] Update `VITE_APP_URL`, Supabase `Site URL` / `Redirect URLs` from `pu-padosi.vercel.app` to the new `.com` domain
+  - [ ] Verify custom domain SPF/DKIM in Resend (replace `onboarding@resend.dev`) + raise Supabase Auth email rate limit (`> 2 emails/hr`)
+  - [ ] Complete real-phone HTTPS camera QR smoke test & Mobile Lighthouse check on the final custom `.com` URL
+  - [ ] Post-launch: Upgrade `zod` v3 -> v4 (`npm audit --omit=dev` advisory) and monitor Supabase 7-day pause / 1 GB storage limits
 
 ---
 
