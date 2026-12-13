@@ -2,18 +2,24 @@ import {
   fetchAdminAuditLogs,
   fetchPolicyConfig,
 } from './accountability';
+import { attachDisputeSignedUrls } from './disputes';
 import { requireSupabase, supabase } from './supabase';
 import type {
   AdminAuditLogRecord,
   Department,
+  DisputeFaultParty,
+  DisputeOutcome,
   HandoverRecord,
   Listing,
   Loan,
+  LoanDisputeRecord,
+  LoanMessage,
   MeetupPoint,
   PolicyConfigItem,
   Profile,
   ReportStatus,
   SafetyReport,
+  UserDisputeStats,
   Zone,
 } from '../types/database';
 
@@ -21,6 +27,9 @@ export interface AdminSnapshot {
   users: Profile[];
   reports: SafetyReport[];
   disputedLoans: Loan[];
+  loanDisputes: LoanDisputeRecord[];
+  disputeLoansById: Record<string, Loan>;
+  disputeStatsByUser: Record<string, UserDisputeStats>;
   overdueFlaggedLoans: Loan[];
   disputePickupHandovers: Record<string, Pick<HandoverRecord, 'loan_id' | 'method' | 'confirmed_by' | 'confirmed_at' | 'confirm_deadline'>>;
   listings: Listing[];
@@ -37,6 +46,9 @@ export async function fetchAdminSnapshot(): Promise<AdminSnapshot> {
       users: [],
       reports: [],
       disputedLoans: [],
+      loanDisputes: [],
+      disputeLoansById: {},
+      disputeStatsByUser: {},
       overdueFlaggedLoans: [],
       disputePickupHandovers: {},
       listings: [],
@@ -52,6 +64,8 @@ export async function fetchAdminSnapshot(): Promise<AdminSnapshot> {
     usersRes,
     reportsRes,
     disputesRes,
+    loanDisputesRes,
+    disputeStatsRes,
     overdueFlaggedRes,
     listingsRes,
     zonesRes,
@@ -67,6 +81,12 @@ export async function fetchAdminSnapshot(): Promise<AdminSnapshot> {
       .select('*')
       .eq('status', 'disputed')
       .order('updated_at', { ascending: false }),
+    supabase
+      .from('loan_disputes')
+      .select('*')
+      .order('sla_deadline', { ascending: true })
+      .limit(100),
+    supabase.rpc('admin_get_user_dispute_stats'),
     supabase
       .from('loans')
       .select('*')
@@ -91,6 +111,18 @@ export async function fetchAdminSnapshot(): Promise<AdminSnapshot> {
   if (reportsRes.error) throw new Error(reportsRes.error.message);
   if (disputesRes.error) throw new Error(disputesRes.error.message);
   if (
+    loanDisputesRes.error &&
+    !loanDisputesRes.error.message.includes('loan_disputes')
+  ) {
+    throw new Error(loanDisputesRes.error.message);
+  }
+  if (
+    disputeStatsRes.error &&
+    !disputeStatsRes.error.message.includes('admin_get_user_dispute_stats')
+  ) {
+    throw new Error(disputeStatsRes.error.message);
+  }
+  if (
     overdueFlaggedRes.error &&
     !overdueFlaggedRes.error.message.includes('admin_flagged_overdue_at')
   ) {
@@ -102,15 +134,48 @@ export async function fetchAdminSnapshot(): Promise<AdminSnapshot> {
   if (mpRes.error) throw new Error(mpRes.error.message);
 
   const disputedLoans = (disputesRes.data ?? []) as Loan[];
+  const rawLoanDisputes = loanDisputesRes.error
+    ? []
+    : ((loanDisputesRes.data ?? []) as LoanDisputeRecord[]);
+  const loanDisputes = await attachDisputeSignedUrls(rawLoanDisputes);
   const overdueFlaggedLoans = overdueFlaggedRes.error ? [] : ((overdueFlaggedRes.data ?? []) as Loan[]);
+
+  const disputeStatsByUser: Record<string, UserDisputeStats> = {};
+  if (!disputeStatsRes.error) {
+    for (const row of (disputeStatsRes.data ?? []) as UserDisputeStats[]) {
+      disputeStatsByUser[row.user_id] = row;
+    }
+  }
+
+  const allDisputeLoanIds = Array.from(
+    new Set([
+      ...disputedLoans.map((l) => l.id),
+      ...loanDisputes.map((d) => d.loan_id),
+    ]),
+  );
+
+  const disputeLoansById: Record<string, Loan> = {};
+  for (const l of disputedLoans) {
+    disputeLoansById[l.id] = l;
+  }
+  const missingLoanIds = allDisputeLoanIds.filter((lid) => !disputeLoansById[lid]);
+  if (missingLoanIds.length > 0) {
+    const { data: extraLoans } = await supabase
+      .from('loans')
+      .select('*')
+      .in('id', missingLoanIds);
+    for (const l of (extraLoans ?? []) as Loan[]) {
+      disputeLoansById[l.id] = l;
+    }
+  }
+
   const disputePickupHandovers: AdminSnapshot['disputePickupHandovers'] = {};
-  if (disputedLoans.length > 0) {
-    const loanIds = disputedLoans.map((l) => l.id);
+  if (allDisputeLoanIds.length > 0) {
     const { data: handoverRows } = await supabase
       .from('handovers')
       .select('loan_id, method, confirmed_by, confirmed_at, confirm_deadline')
       .eq('phase', 'pickup')
-      .in('loan_id', loanIds);
+      .in('loan_id', allDisputeLoanIds);
     for (const h of (handoverRows ?? []) as Array<
       Pick<HandoverRecord, 'loan_id' | 'method' | 'confirmed_by' | 'confirmed_at' | 'confirm_deadline'>
     >) {
@@ -122,6 +187,9 @@ export async function fetchAdminSnapshot(): Promise<AdminSnapshot> {
     users: (usersRes.data ?? []) as Profile[],
     reports: (reportsRes.data ?? []) as SafetyReport[],
     disputedLoans,
+    loanDisputes,
+    disputeLoansById,
+    disputeStatsByUser,
     overdueFlaggedLoans,
     disputePickupHandovers,
     listings: (listingsRes.data ?? []) as Listing[],
@@ -159,6 +227,61 @@ export async function adminResolveDispute(
     p_resolution_note: resolutionNote,
   });
   if (error) throw new Error(error.message);
+}
+
+export async function adminDecideDispute(params: {
+  disputeId: string;
+  outcome: DisputeOutcome;
+  faultParty: DisputeFaultParty;
+  suspensionDays?: number | null;
+  decisionReason: string;
+  isFrivolous?: boolean;
+  markItemLost?: boolean;
+}): Promise<LoanDisputeRecord> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_decide_dispute', {
+    p_dispute_id: params.disputeId,
+    p_outcome: params.outcome,
+    p_fault_party: params.faultParty,
+    p_suspension_days: params.outcome === 'temp_suspension' ? (params.suspensionDays ?? 7) : null,
+    p_decision_reason: params.decisionReason.trim(),
+    p_is_frivolous: Boolean(params.isFrivolous),
+    p_mark_item_lost: Boolean(params.markItemLost),
+  });
+  if (error) throw new Error(error.message);
+  return data as LoanDisputeRecord;
+}
+
+export async function adminDecideAppeal(params: {
+  disputeId: string;
+  outcome: DisputeOutcome;
+  faultParty: DisputeFaultParty;
+  suspensionDays?: number | null;
+  appealDecisionReason: string;
+  isFrivolous?: boolean;
+  markItemLost?: boolean;
+}): Promise<LoanDisputeRecord> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_decide_appeal', {
+    p_dispute_id: params.disputeId,
+    p_outcome: params.outcome,
+    p_fault_party: params.faultParty,
+    p_suspension_days: params.outcome === 'temp_suspension' ? (params.suspensionDays ?? 7) : null,
+    p_appeal_decision_reason: params.appealDecisionReason.trim(),
+    p_is_frivolous: Boolean(params.isFrivolous),
+    p_mark_item_lost: Boolean(params.markItemLost),
+  });
+  if (error) throw new Error(error.message);
+  return data as LoanDisputeRecord;
+}
+
+export async function adminGetDisputeChat(loanId: string): Promise<LoanMessage[]> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_get_dispute_chat', {
+    p_loan_id: loanId,
+  });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as LoanMessage[];
 }
 
 export async function adminSetListingHidden(listingId: string, isHidden: boolean): Promise<void> {

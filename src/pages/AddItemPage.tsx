@@ -375,7 +375,7 @@ export function AddItemPage() {
               htmlFor="item-estimated-value"
               className="block text-xs font-semibold text-slate-700"
             >
-              Estimated Original Value (₹) — Claim Reference (Optional)
+              Estimated Original Value (₹) — Reference Value, Not Compensation (Optional)
             </label>
             <div className="relative mt-1.5">
               <IndianRupee className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -392,8 +392,8 @@ export function AddItemPage() {
               />
             </div>
             <p className="mt-1 text-[11px] text-slate-500">
-              Helps protect lenders: recorded on the loan as reference value if the item is
-              damaged, lost, or not returned.
+              Reference value only (not compensation, deposit, or insurance): helps set fair trust
+              limits and admin dispute context.
             </p>
           </div>
 

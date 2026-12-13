@@ -28,10 +28,10 @@ export function formatDurationHours(hours: number): string {
 }
 
 export function isListingEffectivelyAvailable(
-  listing: Pick<Listing, 'is_available' | 'available_until'>,
+  listing: Pick<Listing, 'is_available' | 'available_until' | 'is_frozen_dispute'>,
   nowMs: number = Date.now(),
 ): boolean {
-  if (!listing.is_available) return false;
+  if (!listing.is_available || listing.is_frozen_dispute) return false;
   if (!listing.available_until) return true;
   const untilMs = new Date(listing.available_until).getTime();
   return !Number.isNaN(untilMs) && untilMs > nowMs;

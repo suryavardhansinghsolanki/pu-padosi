@@ -11,9 +11,11 @@ import {
   Clock,
   Flag,
   History,
+  ImagePlus,
   Lock,
   MapPin,
   MessageSquare,
+  Scale,
   ShieldAlert,
   UserCheck,
   XCircle,
@@ -25,6 +27,15 @@ import { useAuth } from '../contexts/useAuth';
 import { fetchLoanEvents, fetchPolicyConfig } from '../lib/accountability';
 import { isLoanChatUnlocked } from '../lib/chat';
 import { fetchCampusConfig } from '../lib/campusConfig';
+import {
+  appealDisputeDecision,
+  canOpenLoanDispute,
+  DISPUTE_CATEGORIES,
+  fetchDisputesForLoan,
+  getDisputeResponseWindowStatus,
+  openLoanDispute,
+  respondToLoanDispute,
+} from '../lib/disputes';
 import {
   areAllAccessoriesChecked,
   ATTESTED_DISPUTE_CATEGORIES,
@@ -45,8 +56,10 @@ import {
 } from '../lib/loans';
 import { syncLoanReminders } from '../lib/notifications';
 import type {
+  DisputeCategory,
   HandoverRecord,
   LoanCheckinRecord,
+  LoanDisputeRecord,
   LoanEventRecord,
   LoanExtensionRecord,
   LoanWithParties,
@@ -61,15 +74,24 @@ export function LoanDetailPage() {
   const [handovers, setHandovers] = useState<HandoverRecord[]>([]);
   const [checkins, setCheckins] = useState<LoanCheckinRecord[]>([]);
   const [extensions, setExtensions] = useState<LoanExtensionRecord[]>([]);
+  const [disputes, setDisputes] = useState<LoanDisputeRecord[]>([]);
   const [events, setEvents] = useState<LoanEventRecord[]>([]);
   const [graceMinutes, setGraceMinutes] = useState<number>(30);
   const [nudgeCooldownHours, setNudgeCooldownHours] = useState<number>(24);
   const [maxExtensions, setMaxExtensions] = useState<number>(1);
   const [maxExtensionHours, setMaxExtensionHours] = useState<number>(48);
+  const [disputeWindowHours, setDisputeWindowHours] = useState<number>(48);
+  const [maxAppeals, setMaxAppeals] = useState<number>(1);
+  const [retentionDays, setRetentionDays] = useState<number>(30);
   const [extHours, setExtHours] = useState<number>(24);
   const [extReason, setExtReason] = useState('');
   const [meetupPointsById, setMeetupPointsById] = useState<Map<string, MeetupPoint>>(new Map());
+  const [disputeCategory, setDisputeCategory] = useState<DisputeCategory>('damage');
   const [disputeReason, setDisputeReason] = useState('');
+  const [disputeFiles, setDisputeFiles] = useState<File[]>([]);
+  const [responseText, setResponseText] = useState('');
+  const [responseFiles, setResponseFiles] = useState<File[]>([]);
+  const [appealText, setAppealText] = useState('');
   const [showDisputeBox, setShowDisputeBox] = useState(false);
   const [showAttestedDisputeBox, setShowAttestedDisputeBox] = useState(false);
   const [attestedDisputeCat, setAttestedDisputeCat] = useState<string>('not_received');
@@ -86,20 +108,30 @@ export function LoanDetailPage() {
     if (!id) return;
     try {
       await syncLoanReminders();
-      const [loanData, handoverRows, checkinRows, extensionRows, eventRows, policyRows, cfg] =
-        await Promise.all([
-          fetchLoanById(id),
-          fetchHandoversForLoan(id),
-          fetchLoanCheckins(id),
-          fetchLoanExtensions(id),
-          fetchLoanEvents(id),
-          fetchPolicyConfig().catch(() => []),
-          fetchCampusConfig(),
-        ]);
+      const [
+        loanData,
+        handoverRows,
+        checkinRows,
+        extensionRows,
+        disputeRows,
+        eventRows,
+        policyRows,
+        cfg,
+      ] = await Promise.all([
+        fetchLoanById(id),
+        fetchHandoversForLoan(id),
+        fetchLoanCheckins(id),
+        fetchLoanExtensions(id),
+        fetchDisputesForLoan(id),
+        fetchLoanEvents(id),
+        fetchPolicyConfig().catch(() => []),
+        fetchCampusConfig(),
+      ]);
       setLoan(loanData);
       setHandovers(handoverRows);
       setCheckins(checkinRows);
       setExtensions(extensionRows);
+      setDisputes(disputeRows);
       setEvents(eventRows);
       const gracePolicy = policyRows.find((p) => p.key === 'pickup_checkin_grace_minutes');
       if (gracePolicy && typeof gracePolicy.value_json === 'number') {
@@ -117,6 +149,18 @@ export function LoanDetailPage() {
       if (maxHoursPolicy && typeof maxHoursPolicy.value_json === 'number') {
         setMaxExtensionHours(maxHoursPolicy.value_json);
         setExtHours((prev) => Math.min(prev, maxHoursPolicy.value_json as number));
+      }
+      const dispWinPolicy = policyRows.find((p) => p.key === 'dispute_window_after_return_hours');
+      if (dispWinPolicy && typeof dispWinPolicy.value_json === 'number') {
+        setDisputeWindowHours(dispWinPolicy.value_json);
+      }
+      const maxAppealPolicy = policyRows.find((p) => p.key === 'max_appeals_per_decision');
+      if (maxAppealPolicy && typeof maxAppealPolicy.value_json === 'number') {
+        setMaxAppeals(maxAppealPolicy.value_json);
+      }
+      const retPolicy = policyRows.find((p) => p.key === 'closed_dispute_retention_days');
+      if (retPolicy && typeof retPolicy.value_json === 'number') {
+        setRetentionDays(retPolicy.value_json);
       }
       setMeetupPointsById(new Map(cfg.meetupPoints.map((m) => [m.id, m])));
       setLoading(false);
@@ -148,6 +192,10 @@ export function LoanDetailPage() {
     : { eligible: false, pendingExtension: null, reason: null };
   const extHourPresets = [12, 24, 48].filter((h) => h <= maxExtensionHours);
   const extensionHourOptions = extHourPresets.length > 0 ? extHourPresets : [maxExtensionHours];
+  const disputeEligibility = loan
+    ? canOpenLoanDispute(loan, disputes, disputeWindowHours)
+    : { eligible: false, hoursRemaining: 0, reason: null };
+  const latestDispute = disputes[0] ?? null;
   const isPendingAttestedConfirm = Boolean(
     pickupHandover &&
       pickupHandover.method === 'lender_attested' &&
@@ -271,6 +319,63 @@ export function LoanDetailPage() {
     }
   }
 
+  async function handleOpenDispute(e: FormEvent) {
+    e.preventDefault();
+    if (!loan) return;
+    setBusy(true);
+    setError(null);
+    setActionMessage(null);
+    try {
+      await openLoanDispute(loan.id, disputeCategory, disputeReason, disputeFiles);
+      setDisputeReason('');
+      setDisputeFiles([]);
+      setShowDisputeBox(false);
+      setActionMessage(
+        'Dispute opened and item temporarily frozen. The other party has 48h to submit counter-evidence.',
+      );
+      await loadLoan();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not open dispute.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRespondDispute(dispute: LoanDisputeRecord, e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setActionMessage(null);
+    try {
+      await respondToLoanDispute(dispute.id, dispute.loan_id, responseText, responseFiles);
+      setResponseText('');
+      setResponseFiles([]);
+      setActionMessage('Counter-evidence submitted for admin review.');
+      await loadLoan();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not submit response.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAppealDispute(dispute: LoanDisputeRecord, e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setActionMessage(null);
+    try {
+      await appealDisputeDecision(dispute.id, appealText);
+      setAppealText('');
+      setActionMessage('Appeal filed. A different campus admin will review this case.');
+      await loadLoan();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not file appeal.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <AppShell title="Loan Detail">
       <div>
@@ -345,7 +450,7 @@ export function LoanDetailPage() {
               </p>
               {loan.estimated_value_inr != null && (
                 <p className="sm:col-span-2">
-                  <strong>Declared Original Value (Claim Reference):</strong> ₹
+                  <strong>Reference Value (Not Compensation):</strong> ₹
                   {loan.estimated_value_inr.toLocaleString('en-IN')}
                 </p>
               )}
@@ -393,7 +498,7 @@ export function LoanDetailPage() {
                 </button>
               )}
 
-              {(loan.status === 'handed_over' || loan.status === 'overdue') && (
+              {(isLender || isBorrower) && disputeEligibility.eligible && (
                 <button
                   type="button"
                   disabled={busy}
@@ -401,7 +506,7 @@ export function LoanDetailPage() {
                   className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-xs font-bold text-red-700 hover:bg-red-100"
                 >
                   <AlertTriangle className="h-4 w-4" />
-                  Report / Dispute Issue
+                  Report / Open Dispute
                 </button>
               )}
 
@@ -427,33 +532,103 @@ export function LoanDetailPage() {
               )}
             </div>
 
-            {showDisputeBox && (
-              <div className="mt-4 space-y-2 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs">
-                <label htmlFor="dispute-reason" className="block font-bold text-red-900">
-                  Describe the issue (damage, loss, missing accessory, unreturned item)
-                </label>
+            {loan.status === 'returned' &&
+              (isLender || isBorrower) &&
+              disputes.length === 0 &&
+              disputeEligibility.reason && (
+                <p className="mt-2.5 text-[11px] text-slate-500">{disputeEligibility.reason}</p>
+              )}
+
+            {showDisputeBox && disputeEligibility.eligible && (
+              <form
+                onSubmit={handleOpenDispute}
+                className="mt-4 space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-extrabold text-red-950">Open Accountability Dispute</p>
+                  <span className="rounded-full bg-red-200 px-2.5 py-0.5 text-[10px] font-bold text-red-900">
+                    Freezes listing until resolved
+                  </span>
+                </div>
+
                 {loan.estimated_value_inr != null && (
-                  <p className="font-semibold text-red-800">
-                    Declared Item Value for Claim Reference: ₹
+                  <p className="font-semibold text-red-900">
+                    Reference Value (Not Compensation, Insurance, or Recovery): ₹
                     {loan.estimated_value_inr.toLocaleString('en-IN')}
                   </p>
                 )}
-                <textarea
-                  id="dispute-reason"
-                  rows={2}
-                  value={disputeReason}
-                  onChange={(e) => setDisputeReason(e.target.value)}
-                  className="w-full rounded-lg border border-red-200 bg-white p-2 text-xs"
-                />
+
+                <div>
+                  <label htmlFor="dispute-category" className="block font-bold text-red-900">
+                    Issue Category *
+                  </label>
+                  <select
+                    id="dispute-category"
+                    value={disputeCategory}
+                    onChange={(e) => setDisputeCategory(e.target.value as DisputeCategory)}
+                    className="mt-1 w-full rounded-lg border border-red-200 bg-white px-2.5 py-1.5"
+                  >
+                    {DISPUTE_CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="dispute-reason" className="block font-bold text-red-900">
+                    Describe what happened *
+                  </label>
+                  <textarea
+                    id="dispute-reason"
+                    rows={3}
+                    value={disputeReason}
+                    onChange={(e) => setDisputeReason(e.target.value)}
+                    placeholder="Explain damage, loss, missing accessories, or handover discrepancy..."
+                    className="mt-1 w-full rounded-lg border border-red-200 bg-white p-2 text-xs"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="dispute-photos" className="block font-bold text-red-900">
+                    Evidence Photos (Up to 4, auto-compressed)
+                  </label>
+                  <label
+                    htmlFor="dispute-photos"
+                    className="mt-1 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1.5 font-semibold text-red-800 hover:bg-red-100"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    {disputeFiles.length > 0
+                      ? `${disputeFiles.length} photo(s) selected`
+                      : 'Attach Evidence Photos'}
+                  </label>
+                  <input
+                    id="dispute-photos"
+                    type="file"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) =>
+                      setDisputeFiles(Array.from(e.target.files ?? []).slice(0, 4))
+                    }
+                    className="sr-only"
+                  />
+                </div>
+
+                <p className="text-[11px] text-red-800">
+                  Both parties share the same verified timeline (pickup/return photos, timestamps,
+                  checklist). False or frivolous disputes incur a Karma penalty.
+                </p>
+
                 <button
-                  type="button"
+                  type="submit"
                   disabled={busy || disputeReason.trim().length < 5}
-                  onClick={() => void handleTransition('disputed', disputeReason)}
-                  className="rounded-lg bg-red-700 px-3.5 py-1.5 font-bold text-white disabled:opacity-50"
+                  className="rounded-lg bg-red-700 px-4 py-2 font-bold text-white disabled:opacity-50"
                 >
                   Submit Dispute
                 </button>
-              </div>
+              </form>
             )}
           </section>
 
@@ -841,6 +1016,248 @@ export function LoanDetailPage() {
                 onCompleted={loadLoan}
               />
             )}
+
+          {/* Shared Dispute & Appeal Evidence Card (Identical for Both Parties) */}
+          {latestDispute && (isLender || isBorrower) && (
+            <section className="space-y-4 rounded-2xl border border-red-200 bg-white p-5 text-xs shadow-card">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900">
+                  <Scale className="h-4 w-4 text-red-700" />
+                  Dispute &amp; Shared Evidence ({latestDispute.category.replace(/_/g, ' ')})
+                </h2>
+                <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-red-800">
+                  {latestDispute.status.replace(/_/g, ' ')}
+                </span>
+              </div>
+
+              <div className="rounded-xl bg-pu-surface p-3.5 text-xs">
+                <p className="font-bold text-pu-navy">
+                  Shared Handover Evidence Summary (Identical for Both Parties)
+                </p>
+                <div className="mt-1.5 grid gap-1.5 text-[11px] text-slate-700 sm:grid-cols-2">
+                  <p>
+                    <strong>Pickup Method:</strong> {pickupHandover?.method ?? 'Not recorded'}
+                  </p>
+                  <p>
+                    <strong>Pickup Confirmed:</strong>{' '}
+                    {pickupHandover?.confirmed_at
+                      ? `${new Date(pickupHandover.confirmed_at).toLocaleString('en-IN')} (${pickupHandover.confirmed_by ?? 'qr'})`
+                      : 'Unconfirmed'}
+                  </p>
+                  <p>
+                    <strong>Return Confirmed:</strong>{' '}
+                    {returnHandover?.confirmed_at
+                      ? `${new Date(returnHandover.confirmed_at).toLocaleString('en-IN')} (${returnHandover.confirmed_by ?? 'qr'})`
+                      : 'Not yet returned'}
+                  </p>
+                  <p>
+                    <strong>Listed Value:</strong>{' '}
+                    {loan.estimated_value_inr != null
+                      ? `₹${loan.estimated_value_inr.toLocaleString('en-IN')} (Reference value only, not compensation)`
+                      : 'Not specified (Reference only)'}
+                  </p>
+                </div>
+                {loan.accessories_snapshot && loan.accessories_snapshot.length > 0 && (
+                  <p className="mt-1.5 text-[11px] text-slate-600">
+                    <strong>Accessories Checklist:</strong> Snapshot [
+                    {loan.accessories_snapshot.join(', ')}] • Pickup Confirmed [
+                    {pickupHandover?.borrower_checklist?.join(', ') || 'none'}] • Return Confirmed [
+                    {returnHandover?.borrower_checklist?.join(', ') || 'none'}]
+                  </p>
+                )}
+              </div>
+
+              {/* Opener Submission */}
+              <div className="rounded-xl border border-slate-200 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-bold text-slate-900">
+                    Statement by{' '}
+                    {latestDispute.opened_by === loan.lender_id
+                      ? loan.lender?.display_name ?? 'Lender'
+                      : loan.borrower?.display_name ?? 'Borrower'}
+                  </p>
+                  <span className="text-[11px] text-slate-400">
+                    {new Date(latestDispute.created_at).toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <p className="mt-1 whitespace-pre-line text-slate-700">
+                  {latestDispute.description}
+                </p>
+                {latestDispute.evidence_purged_at ? (
+                  <p className="mt-2 text-[11px] italic text-slate-500">
+                    Evidence photos and dispute chat purged after {retentionDays}-day retention
+                    period (outcome retained).
+                  </p>
+                ) : (
+                  latestDispute.openerPhotoUrls &&
+                  latestDispute.openerPhotoUrls.length > 0 && (
+                    <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {latestDispute.openerPhotoUrls.map((url, idx) => (
+                        <img
+                          key={url}
+                          src={url}
+                          alt={`Opener evidence ${idx + 1}`}
+                          className="aspect-square w-full rounded-lg object-cover"
+                        />
+                      ))}
+                    </div>
+                  )
+                )}
+              </div>
+
+              {/* Respondent Counter-Evidence */}
+              {latestDispute.responded_at ? (
+                <div className="rounded-xl border border-slate-200 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-bold text-slate-900">
+                      Counter-Statement by{' '}
+                      {latestDispute.against_user_id === loan.lender_id
+                        ? loan.lender?.display_name ?? 'Lender'
+                        : loan.borrower?.display_name ?? 'Borrower'}
+                    </p>
+                    <span className="text-[11px] text-slate-400">
+                      {new Date(latestDispute.responded_at).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <p className="mt-1 whitespace-pre-line text-slate-700">
+                    {latestDispute.response_text}
+                  </p>
+                  {!latestDispute.evidence_purged_at &&
+                    latestDispute.respondentPhotoUrls &&
+                    latestDispute.respondentPhotoUrls.length > 0 && (
+                      <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        {latestDispute.respondentPhotoUrls.map((url, idx) => (
+                          <img
+                            key={url}
+                            src={url}
+                            alt={`Respondent evidence ${idx + 1}`}
+                            className="aspect-square w-full rounded-lg object-cover"
+                          />
+                        ))}
+                      </div>
+                    )}
+                </div>
+              ) : user?.id === latestDispute.against_user_id &&
+                getDisputeResponseWindowStatus(latestDispute).open ? (
+                <form
+                  onSubmit={(e) => void handleRespondDispute(latestDispute, e)}
+                  className="space-y-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-bold text-amber-950">Submit Counter-Evidence</p>
+                    <span className="rounded-full bg-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-950">
+                      {getDisputeResponseWindowStatus(latestDispute).hoursRemaining}h left to
+                      respond
+                    </span>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={responseText}
+                    onChange={(e) => setResponseText(e.target.value)}
+                    placeholder="Share your explanation and photo proof..."
+                    className="w-full rounded-lg border border-amber-200 bg-white p-2"
+                    required
+                  />
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) =>
+                      setResponseFiles(Array.from(e.target.files ?? []).slice(0, 4))
+                    }
+                    className="block text-[11px] text-amber-900"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || responseText.trim().length < 5}
+                    className="rounded-lg bg-pu-navy px-4 py-2 font-bold text-white disabled:opacity-50"
+                  >
+                    Submit Counter-Evidence
+                  </button>
+                </form>
+              ) : (
+                <p className="text-[11px] text-slate-500">
+                  No counter-evidence submitted yet (deadline:{' '}
+                  {new Date(latestDispute.response_deadline).toLocaleString('en-IN')}).
+                </p>
+              )}
+
+              {/* Admin Ruling + Single Different-Admin Appeal */}
+              {latestDispute.decided_at && (
+                <div className="space-y-2 rounded-xl border border-pu-navy/20 bg-pu-navy-soft/40 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-extrabold text-pu-navy">
+                      Admin Decision: {(latestDispute.outcome ?? 'no_fault').replace(/_/g, ' ')}
+                      {latestDispute.fault_party && latestDispute.fault_party !== 'none'
+                        ? ` (Fault: ${latestDispute.fault_party})`
+                        : ''}
+                    </p>
+                    {latestDispute.is_frivolous && (
+                      <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-800">
+                        Marked Frivolous (-10 Karma)
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-slate-700">
+                    <strong>Written Reason:</strong> {latestDispute.decision_reason}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    PU Padosi provides Karma sanctions and evidence records only — never monetary
+                    compensation or physical recovery.
+                  </p>
+
+                  {latestDispute.status === 'decided' &&
+                    (latestDispute.appeal_count ?? 0) < maxAppeals && (
+                      <form
+                        onSubmit={(e) => void handleAppealDispute(latestDispute, e)}
+                        className="mt-2 space-y-2 border-t border-slate-200 pt-2.5"
+                      >
+                        <label htmlFor="appeal-reason" className="block font-bold text-slate-900">
+                          Disagree? File 1 Appeal (Reviewed by a Different Admin)
+                        </label>
+                        <textarea
+                          id="appeal-reason"
+                          rows={2}
+                          value={appealText}
+                          onChange={(e) => setAppealText(e.target.value)}
+                          placeholder="Explain why the decision should be reviewed by another admin..."
+                          className="w-full rounded-lg border border-slate-300 bg-white p-2"
+                          required
+                        />
+                        <button
+                          type="submit"
+                          disabled={busy || appealText.trim().length < 5}
+                          className="rounded-lg bg-pu-navy px-3.5 py-1.5 font-bold text-white disabled:opacity-50"
+                        >
+                          Appeal Decision
+                        </button>
+                      </form>
+                    )}
+
+                  {latestDispute.status === 'appealed' && (
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-950">
+                      Appeal submitted: &ldquo;{latestDispute.appeal_reason}&rdquo; — awaiting review
+                      by a different campus admin.
+                    </div>
+                  )}
+
+                  {latestDispute.status === 'appeal_decided' && (
+                    <div className="rounded-lg border border-green-300 bg-green-50 p-2.5 text-green-950">
+                      <p className="font-bold">
+                        Final Appeal Decision (2nd Admin):{' '}
+                        {(latestDispute.appeal_outcome ?? 'no_fault').replace(/_/g, ' ')}
+                        {latestDispute.appeal_fault_party &&
+                        latestDispute.appeal_fault_party !== 'none'
+                          ? ` (Fault: ${latestDispute.appeal_fault_party})`
+                          : ''}
+                      </p>
+                      <p className="mt-0.5">{latestDispute.appeal_decision_reason}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
 
           {/* Saved Condition Photos & Timestamps */}
           {(pickupHandover || returnHandover) && (
