@@ -7,13 +7,27 @@ import { LoanDetailPage } from './LoanDetailPage';
 const checkInSpy = vi.fn().mockResolvedValue({});
 const noShowSpy = vi.fn().mockResolvedValue({});
 const respondAttestedSpy = vi.fn().mockResolvedValue({});
+const sendNudgeSpy = vi.fn().mockResolvedValue({});
+const requestExtensionSpy = vi.fn().mockResolvedValue({});
+const respondExtensionSpy = vi.fn().mockResolvedValue({});
 
-let currentScenario: 'checkin_noshow' | 'attested_pending' = 'checkin_noshow';
+let currentScenario:
+  | 'checkin_noshow'
+  | 'attested_pending'
+  | 'overdue_borrower'
+  | 'lender_extension_pending' = 'checkin_noshow';
 
 vi.mock('../contexts/useAuth', () => ({
   useAuth: () => ({
-    user: { id: 'borrower-1', email: '2025btech@poornima.edu.in' },
-    profile: { id: 'borrower-1', role: 'student', display_name: 'Borrower One' },
+    user: {
+      id: currentScenario === 'lender_extension_pending' ? 'lender-1' : 'borrower-1',
+      email: '2025btech@poornima.edu.in',
+    },
+    profile: {
+      id: currentScenario === 'lender_extension_pending' ? 'lender-1' : 'borrower-1',
+      role: 'student',
+      display_name: currentScenario === 'lender_extension_pending' ? 'Lender One' : 'Borrower One',
+    },
     karmaBalance: 50,
     signOut: vi.fn(),
   }),
@@ -58,6 +72,36 @@ vi.mock('../lib/accountability', () => ({
       updated_by: null,
       updated_at: '2026-12-12T00:00:00Z',
     },
+    {
+      key: 'nudge_cooldown_hours',
+      value_json: 24,
+      value_type: 'integer',
+      description: 'Nudge cooldown hours',
+      min_int: 1,
+      max_int: 72,
+      updated_by: null,
+      updated_at: '2026-12-12T00:00:00Z',
+    },
+    {
+      key: 'max_extensions',
+      value_json: 1,
+      value_type: 'integer',
+      description: 'Max extensions',
+      min_int: 0,
+      max_int: 5,
+      updated_by: null,
+      updated_at: '2026-12-12T00:00:00Z',
+    },
+    {
+      key: 'max_extension_hours',
+      value_json: 48,
+      value_type: 'integer',
+      description: 'Max extension hours',
+      min_int: 1,
+      max_int: 168,
+      updated_by: null,
+      updated_at: '2026-12-12T00:00:00Z',
+    },
   ]),
 }));
 
@@ -68,6 +112,30 @@ vi.mock('../lib/loans', async () => {
     checkInAtMeetup: (...args: unknown[]) => checkInSpy(...args),
     reportHandoverNoShow: (...args: unknown[]) => noShowSpy(...args),
     respondAttestedPickup: (...args: unknown[]) => respondAttestedSpy(...args),
+    sendLoanNudge: (...args: unknown[]) => sendNudgeSpy(...args),
+    requestLoanExtension: (...args: unknown[]) => requestExtensionSpy(...args),
+    respondLoanExtension: (...args: unknown[]) => respondExtensionSpy(...args),
+    fetchLoanExtensions: vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        currentScenario === 'lender_extension_pending'
+          ? [
+              {
+                id: 'ext-1',
+                loan_id: 'loan-1',
+                requested_by: 'borrower-1',
+                requested_hours: 24,
+                previous_due_at: '2026-12-20T10:00:00Z',
+                requested_due_at: '2026-12-21T10:00:00Z',
+                reason: 'Need for makeup lab',
+                status: 'pending',
+                responded_by: null,
+                responded_at: null,
+                created_at: '2026-12-20T08:00:00Z',
+              },
+            ]
+          : [],
+      ),
+    ),
     fetchLoanCheckins: vi.fn().mockImplementation(() =>
       Promise.resolve(
         currentScenario === 'checkin_noshow'
@@ -118,7 +186,17 @@ vi.mock('../lib/loans', async () => {
         accessories_snapshot: ['Compass'],
         meetup_point_id: 'mp-1',
         borrower_note: '',
-        status: currentScenario === 'attested_pending' ? 'handed_over' : 'accepted',
+        status:
+          currentScenario === 'attested_pending'
+            ? 'handed_over'
+            : currentScenario === 'overdue_borrower' || currentScenario === 'lender_extension_pending'
+              ? 'overdue'
+              : 'accepted',
+        last_nudged_at:
+          currentScenario === 'lender_extension_pending'
+            ? new Date(Date.now() - 2 * 3600 * 1000).toISOString()
+            : null,
+        extension_count: 0,
         due_at: '2026-12-20T10:00:00Z',
         accepted_at: '2026-12-12T08:00:00Z',
         handed_over_at: null,
@@ -183,6 +261,41 @@ describe('LoanDetailPage Phase 2 reliability UI', () => {
         reason: '',
         checklist: ['Compass'],
       });
+    });
+  });
+
+  it('shows overdue borrow lock banner and submits one-tap extension request as borrower', async () => {
+    currentScenario = 'overdue_borrower';
+    renderPage();
+
+    expect(await screen.findByText(/Overdue Borrow Lock Active/i)).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.type(
+      screen.getByPlaceholderText(/Optional note for lender/i),
+      'Lab deadline extended',
+    );
+    await user.click(screen.getByRole('button', { name: /Request \+24h Extension/i }));
+
+    await waitFor(() => {
+      expect(requestExtensionSpy).toHaveBeenCalledWith('loan-1', 24, 'Lab deadline extended');
+    });
+  });
+
+  it('enforces lender nudge cooldown and lets lender approve pending extension', async () => {
+    currentScenario = 'lender_extension_pending';
+    renderPage();
+
+    const nudgeBtn = await screen.findByRole('button', { name: /Send Return Nudge/i });
+    expect(nudgeBtn).toBeDisabled();
+    expect(screen.getByText(/Next nudge available in/i)).toBeInTheDocument();
+    expect(screen.getByText(/Borrower requested \+24h return extension/i)).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /Approve Extension/i }));
+
+    await waitFor(() => {
+      expect(respondExtensionSpy).toHaveBeenCalledWith('ext-1', true);
     });
   });
 });

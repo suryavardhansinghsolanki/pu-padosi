@@ -38,6 +38,8 @@ function createMockSupabaseWorld() {
   const loans: Array<Record<string, unknown>> = [];
   const handovers: Array<Record<string, unknown>> = [];
   const checkins: Array<Record<string, unknown>> = [];
+  const loanExtensions: Array<Record<string, unknown>> = [];
+  const sanctions: Array<Record<string, unknown>> = [];
   const events: Array<Record<string, unknown>> = [];
   const tokens = new Map<string, { loanId: string; phase: string; exp: number; used: boolean }>();
   const messages: Array<Record<string, unknown>> = [];
@@ -48,6 +50,58 @@ function createMockSupabaseWorld() {
     for (const c of checkins) {
       c.checked_in_at = pastIso;
     }
+  };
+
+  const setLoanPastDueHours = (hoursPastDue: number) => {
+    const pastIso = new Date(Date.now() - hoursPastDue * 3_600_000).toISOString();
+    for (const l of loans) {
+      if (l.status === 'handed_over' || l.status === 'overdue') {
+        l.due_at = pastIso;
+      }
+    }
+  };
+
+  const computeCanBorrow = (uid: string) => {
+    const overdueCount = loans.filter((l) => l.borrower_id === uid && l.status === 'overdue').length;
+    const activeBorrows = loans.filter(
+      (l) =>
+        l.borrower_id === uid &&
+        ['accepted', 'handed_over', 'overdue', 'disputed'].includes(String(l.status)),
+    ).length;
+    const completedReturns = loans.filter(
+      (l) => l.borrower_id === uid && l.status === 'returned',
+    ).length;
+    const activeSanction =
+      sanctions.find((s) => s.user_id === uid && s.lifted_at == null) ?? null;
+
+    const reasons: string[] = [];
+    if (overdueCount > 0) {
+      reasons.push(
+        `Borrowing is locked while you have ${overdueCount} overdue loan(s). Return the overdue item first to unlock borrowing.`,
+      );
+    } else if (activeSanction) {
+      reasons.push(String(activeSanction.reason));
+    } else if (activeBorrows >= 2) {
+      reasons.push(
+        `Active borrow cap reached (${activeBorrows}/2 active loans). Complete a return before borrowing another item.`,
+      );
+    }
+
+    const u = users.get(uid);
+    return {
+      allowed: overdueCount === 0 && !activeSanction && activeBorrows < 2,
+      reasons,
+      blocking_sanction: activeSanction,
+      overdue_count: overdueCount,
+      active_borrows: activeBorrows,
+      max_active_borrows: 2,
+      completed_returns: completedReturns,
+      new_user_loans_required: 2,
+      is_full_access: completedReturns >= 2,
+      max_allowed_value_inr: completedReturns >= 2 ? null : 500,
+      available_karma: u?.karma ?? 50,
+      held_karma: 0,
+    };
   };
 
   const getOrCreateUser = (email: string): MockUser => {
@@ -194,7 +248,7 @@ function createMockSupabaseWorld() {
         if (method === 'POST') {
           const body = JSON.parse(req.postData() ?? '{}');
           const created = {
-            id: '44444444-4444-4444-8444-444444444444',
+            id: `44444444-4444-4444-8444-${String(listings.length + 1).padStart(12, '0')}`,
             owner_id: body.owner_id,
             title: body.title,
             category: body.category,
@@ -254,7 +308,15 @@ function createMockSupabaseWorld() {
         return json(loanFilter ? events.filter((e) => e.loan_id === loanFilter) : events);
       }
 
+      if (path === '/rest/v1/loan_extensions') {
+        const loanFilter = url.searchParams.get('loan_id')?.replace('eq.', '');
+        return json(
+          loanFilter ? loanExtensions.filter((e) => e.loan_id === loanFilter) : loanExtensions,
+        );
+      }
+
       if (path === '/rest/v1/policy_config') {
+        const nowIso = new Date().toISOString();
         return json([
           {
             key: 'pickup_checkin_grace_minutes',
@@ -264,7 +326,67 @@ function createMockSupabaseWorld() {
             min_int: 5,
             max_int: 240,
             updated_by: null,
-            updated_at: new Date().toISOString(),
+            updated_at: nowIso,
+          },
+          {
+            key: 'nudge_cooldown_hours',
+            value_json: 24,
+            value_type: 'integer',
+            description: 'Hours before lender can re-nudge',
+            min_int: 1,
+            max_int: 72,
+            updated_by: null,
+            updated_at: nowIso,
+          },
+          {
+            key: 'max_extensions',
+            value_json: 1,
+            value_type: 'integer',
+            description: 'Max extensions per loan',
+            min_int: 0,
+            max_int: 5,
+            updated_by: null,
+            updated_at: nowIso,
+          },
+          {
+            key: 'max_extension_hours',
+            value_json: 48,
+            value_type: 'integer',
+            description: 'Max extension hours',
+            min_int: 1,
+            max_int: 168,
+            updated_by: null,
+            updated_at: nowIso,
+          },
+          {
+            key: 'max_active_borrows',
+            value_json: 2,
+            value_type: 'integer',
+            description: 'Max concurrent borrows',
+            min_int: 1,
+            max_int: 20,
+            updated_by: null,
+            updated_at: nowIso,
+          },
+          {
+            key: 'new_user_loans_before_full_access',
+            value_json: 2,
+            value_type: 'integer',
+            description: 'Returns needed before high-value access',
+            min_int: 0,
+            max_int: 10,
+            updated_by: null,
+            updated_at: nowIso,
+          },
+          {
+            key: 'low_tier_max_value_inr',
+            value_json: 500,
+            value_type: 'integer',
+            description: 'Low tier item max reference value INR',
+            min_int: 100,
+            max_int: 10000,
+            updated_by: null,
+            updated_at: nowIso,
           },
         ]);
       }
@@ -294,7 +416,57 @@ function createMockSupabaseWorld() {
         return json(activeUser?.karma ?? 0);
       }
       if (path === '/rest/v1/rpc/sync_my_loan_reminders') {
+        const nowMs = Date.now();
+        for (const l of loans) {
+          if (l.status === 'handed_over' && new Date(String(l.due_at)).getTime() <= nowMs) {
+            l.status = 'overdue';
+            l.updated_at = new Date(nowMs).toISOString();
+            const alreadyLocked = sanctions.some(
+              (s) =>
+                s.user_id === l.borrower_id &&
+                s.loan_id === l.id &&
+                s.sanction_type === 'borrow_lock' &&
+                s.lifted_at == null,
+            );
+            if (!alreadyLocked) {
+              sanctions.push({
+                id: `san-${sanctions.length + 1}`,
+                user_id: l.borrower_id,
+                sanction_type: 'borrow_lock',
+                reason: `Automatic borrow lock: "${String(l.item_title)}" is overdue. Return the item to unlock borrowing.`,
+                source_type: 'system',
+                issued_by: null,
+                loan_id: l.id,
+                dispute_id: null,
+                starts_at: new Date(nowMs).toISOString(),
+                ends_at: null,
+                lifted_at: null,
+                lifted_by: null,
+                lift_reason: null,
+                is_appealable: false,
+                created_at: new Date(nowMs).toISOString(),
+              });
+              events.push({
+                id: `ev-${events.length + 1}`,
+                loan_id: l.id,
+                actor_id: null,
+                actor_role: 'system',
+                event_type: 'overdue_borrow_lock_applied',
+                from_status: 'handed_over',
+                to_status: 'overdue',
+                metadata: {},
+                created_at: new Date(nowMs).toISOString(),
+              });
+            }
+          }
+        }
         return json(0);
+      }
+      if (path === '/rest/v1/rpc/can_borrow' && activeUser) {
+        return json(computeCanBorrow(activeUser.id));
+      }
+      if (path === '/rest/v1/rpc/active_sanctions' && activeUser) {
+        return json(sanctions.filter((s) => s.user_id === activeUser.id && s.lifted_at == null));
       }
       if (path === '/rest/v1/rpc/get_my_trust_summary') {
         const given = loans.filter(
@@ -331,8 +503,27 @@ function createMockSupabaseWorld() {
       if (path === '/rest/v1/rpc/request_listing_loan' && activeUser) {
         const body = JSON.parse(req.postData() ?? '{}');
         const listing = listings.find((l) => l.id === body.p_listing_id);
+        const elig = computeCanBorrow(activeUser.id);
+        if (!elig.allowed) {
+          return json({ message: elig.reasons[0] ?? 'Borrowing locked.' }, 400);
+        }
+        const estVal =
+          typeof listing?.estimated_value_inr === 'number' ? listing.estimated_value_inr : null;
+        if (
+          !elig.is_full_access &&
+          estVal != null &&
+          elig.max_allowed_value_inr != null &&
+          estVal > elig.max_allowed_value_inr
+        ) {
+          return json(
+            {
+              message: `New members with fewer than ${elig.new_user_loans_required} completed returns can only borrow items valued up to ₹${elig.max_allowed_value_inr}.`,
+            },
+            400,
+          );
+        }
         const loan = {
-          id: '55555555-5555-4555-8555-555555555555',
+          id: `55555555-5555-4555-8555-${String(loans.length + 1).padStart(12, '0')}`,
           listing_id: listing?.id ?? null,
           request_id: null,
           lender_id: listing?.owner_id,
@@ -348,6 +539,9 @@ function createMockSupabaseWorld() {
           handed_over_at: null,
           returned_at: null,
           dispute_reason: null,
+          last_nudged_at: null,
+          extension_count: 0,
+          admin_flagged_overdue_at: null,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         };
@@ -545,11 +739,115 @@ function createMockSupabaseWorld() {
         return json(loan);
       }
 
+      if (path === '/rest/v1/rpc/send_loan_nudge' && activeUser) {
+        const body = JSON.parse(req.postData() ?? '{}');
+        const loan = loans.find((l) => l.id === body.p_loan_id);
+        if (!loan) return json({ message: 'Loan not found.' }, 404);
+        loan.last_nudged_at = new Date().toISOString();
+        loan.updated_at = loan.last_nudged_at;
+        events.push({
+          id: `ev-${events.length + 1}`,
+          loan_id: loan.id,
+          actor_id: activeUser.id,
+          actor_role: 'lender',
+          event_type: 'lender_nudged_borrower',
+          from_status: loan.status,
+          to_status: loan.status,
+          metadata: {},
+          created_at: loan.last_nudged_at,
+        });
+        return json(loan);
+      }
+
+      if (path === '/rest/v1/rpc/request_loan_extension' && activeUser) {
+        const body = JSON.parse(req.postData() ?? '{}');
+        const loan = loans.find((l) => l.id === body.p_loan_id);
+        if (!loan) return json({ message: 'Loan not found.' }, 404);
+        const nowMs = Date.now();
+        const baseMs = Math.max(new Date(String(loan.due_at)).getTime(), nowMs);
+        const ext = {
+          id: `ext-${loanExtensions.length + 1}`,
+          loan_id: loan.id,
+          requested_by: activeUser.id,
+          requested_hours: Number(body.p_extra_hours ?? 24),
+          previous_due_at: loan.due_at,
+          requested_due_at: new Date(baseMs + Number(body.p_extra_hours ?? 24) * 3_600_000).toISOString(),
+          reason: body.p_reason ?? '',
+          status: 'pending',
+          responded_by: null,
+          responded_at: null,
+          created_at: new Date(nowMs).toISOString(),
+        };
+        loanExtensions.push(ext);
+        events.push({
+          id: `ev-${events.length + 1}`,
+          loan_id: loan.id,
+          actor_id: activeUser.id,
+          actor_role: 'borrower',
+          event_type: 'extension_requested',
+          from_status: loan.status,
+          to_status: loan.status,
+          metadata: { requested_hours: ext.requested_hours },
+          created_at: ext.created_at,
+        });
+        return json(ext);
+      }
+
+      if (path === '/rest/v1/rpc/respond_loan_extension' && activeUser) {
+        const body = JSON.parse(req.postData() ?? '{}');
+        const ext = loanExtensions.find((e) => e.id === body.p_extension_id);
+        const loan = loans.find((l) => l.id === ext?.loan_id);
+        if (!ext || !loan) return json({ message: 'Extension not found.' }, 404);
+        const nowIso = new Date().toISOString();
+        ext.responded_by = activeUser.id;
+        ext.responded_at = nowIso;
+        if (body.p_approve) {
+          const prevStatus = loan.status;
+          ext.status = 'approved';
+          loan.extension_count = Number(loan.extension_count ?? 0) + 1;
+          loan.due_at = ext.requested_due_at;
+          if (loan.status === 'overdue') {
+            loan.status = 'handed_over';
+          }
+          for (const s of sanctions) {
+            if (s.user_id === loan.borrower_id && s.loan_id === loan.id && s.lifted_at == null) {
+              s.lifted_at = nowIso;
+              s.lift_reason = 'Due date extended by lender.';
+            }
+          }
+          events.push({
+            id: `ev-${events.length + 1}`,
+            loan_id: loan.id,
+            actor_id: activeUser.id,
+            actor_role: 'lender',
+            event_type: 'extension_approved',
+            from_status: prevStatus,
+            to_status: loan.status,
+            metadata: {},
+            created_at: nowIso,
+          });
+        } else {
+          ext.status = 'declined';
+          events.push({
+            id: `ev-${events.length + 1}`,
+            loan_id: loan.id,
+            actor_id: activeUser.id,
+            actor_role: 'lender',
+            event_type: 'extension_declined',
+            from_status: loan.status,
+            to_status: loan.status,
+            metadata: {},
+            created_at: nowIso,
+          });
+        }
+        return json({ extension: ext, loan });
+      }
+
       return json([]);
     });
   };
 
-  return { attachMockRoutes, setCheckinsElapsedMinutes };
+  return { attachMockRoutes, setCheckinsElapsedMinutes, setLoanPastDueHours };
 }
 
 async function loginAndOnboardUser(
@@ -828,6 +1126,125 @@ test.describe('PU Padosi Hardening & End-to-End Borrow Cycle', () => {
     await lenderPage.getByRole('button', { name: /Report Peer No-Show/i }).click();
     await expect(lenderPage.getByText('cancelled', { exact: true })).toBeVisible();
     await expect(lenderPage.getByText(/pickup no show/i)).toBeVisible();
+
+    await lenderCtx.close();
+    await borrowerCtx.close();
+  });
+
+  test('enforces overdue borrow lock, lender nudge cooldown, and extension approval lifting lock', async ({
+    browser,
+  }) => {
+    const world = createMockSupabaseWorld();
+    const lenderCtx = await browser.newContext();
+    const borrowerCtx = await browser.newContext();
+    await world.attachMockRoutes(lenderCtx);
+    await world.attachMockRoutes(borrowerCtx);
+
+    const lenderPage = await lenderCtx.newPage();
+    const borrowerPage = await borrowerCtx.newPage();
+
+    await loginAndOnboardUser(lenderPage, 'lender.p3@poornima.edu.in', '123456', 'Lender P3');
+    await lenderPage.goto('/add');
+    await lenderPage.getByLabel(/Item Title/i).fill('Arduino Uno Board');
+    await lenderPage.getByLabel(/Description/i).fill('With USB cable for embedded systems lab.');
+    await lenderPage.getByRole('button', { name: /Post Resource/i }).click();
+    await expect(lenderPage).toHaveURL(/\/item\//);
+
+    // Lender also lists a second low-tier item to test borrow lock blocking
+    await lenderPage.goto('/add');
+    await lenderPage.getByLabel(/Item Title/i).fill('Spare USB Cable');
+    await lenderPage.getByLabel(/Description/i).fill('Short USB-B data cable for lab work.');
+    await lenderPage.getByRole('button', { name: /Post Resource/i }).click();
+    await expect(lenderPage).toHaveURL(/\/item\//);
+    const secondItemPath = new URL(lenderPage.url()).pathname;
+
+    await loginAndOnboardUser(borrowerPage, 'borrower.p3@poornima.edu.in', '654321', 'Borrower P3');
+    await borrowerPage.goto('/explore');
+    await borrowerPage.getByRole('link', { name: /Arduino Uno Board/i }).first().click();
+    await borrowerPage.getByRole('button', { name: /Request Item/i }).click();
+    await expect(borrowerPage).toHaveURL(/\/loans\//);
+    const loanUrl = borrowerPage.url();
+
+    // Lender accepts and records attested pickup so loan enters active handed_over state
+    await lenderPage.goto(loanUrl.replace('http://127.0.0.1:4199', ''));
+    await lenderPage.getByRole('button', { name: /Accept Request/i }).click();
+    await lenderPage.getByLabel(/Full item overview photo/i).check();
+    await lenderPage.getByLabel(/Close-up of condition/i).check();
+    await lenderPage.locator('input[type="file"]').setInputFiles({
+      name: 'pickup-p3.png',
+      mimeType: 'image/png',
+      buffer: TINY_PNG_BUFFER,
+    });
+    await lenderPage.getByRole('button', { name: /Borrower won't scan QR\? Confirm Handed Over/i }).click();
+    await lenderPage.getByRole('button', { name: /^Confirm Handed Over$/i }).click();
+    await expect(lenderPage.getByText('handed over', { exact: true })).toBeVisible();
+
+    // Borrower confirms receipt so pickup handover is settled before due deadline
+    await borrowerPage.reload();
+    await borrowerPage.getByRole('button', { name: /Confirm I Received Item/i }).click();
+    await expect(borrowerPage.getByText(/borrower_tap/i)).toBeVisible();
+
+    // Advance loan past due deadline so app-open catch-up marks overdue and applies borrow lock
+    world.setLoanPastDueHours(26);
+    await borrowerPage.reload();
+    await expect(borrowerPage.getByText(/Overdue Borrow Lock Active/i)).toBeVisible();
+
+    // While locked, second item request button is disabled with clear reason
+    await borrowerPage.goto(secondItemPath);
+    await expect(borrowerPage.getByText(/Borrowing Currently Paused/i)).toBeVisible();
+    await expect(borrowerPage.getByRole('button', { name: /Request Item/i })).toBeDisabled();
+
+    // Lender sends one-tap return nudge and sees cooldown activate immediately
+    await lenderPage.reload();
+    await lenderPage.getByRole('button', { name: /Send Return Nudge/i }).click();
+    await expect(lenderPage.getByRole('button', { name: /Send Return Nudge/i })).toBeDisabled();
+    await expect(lenderPage.getByText(/Next nudge available in/i)).toBeVisible();
+
+    // Borrower requests +24h extension, lender approves, and borrow lock lifts automatically
+    await borrowerPage.goto(loanUrl.replace('http://127.0.0.1:4199', ''));
+    await borrowerPage
+      .getByPlaceholder(/Optional note for lender/i)
+      .fill('Sensor calibration lab postponed');
+    await borrowerPage.getByRole('button', { name: /Request \+24h Extension/i }).click();
+    await expect(borrowerPage.getByText(/awaiting lender approval/i)).toBeVisible();
+
+    await lenderPage.reload();
+    await lenderPage.getByRole('button', { name: /Approve Extension/i }).click();
+    await expect(lenderPage.getByText('handed over', { exact: true })).toBeVisible();
+
+    await borrowerPage.goto(secondItemPath);
+    await expect(borrowerPage.getByRole('button', { name: /Request Item/i })).toBeEnabled();
+
+    await lenderCtx.close();
+    await borrowerCtx.close();
+  });
+
+  test('blocks new members from borrowing items above the ₹500 value tier limit', async ({
+    browser,
+  }) => {
+    const world = createMockSupabaseWorld();
+    const lenderCtx = await browser.newContext();
+    const borrowerCtx = await browser.newContext();
+    await world.attachMockRoutes(lenderCtx);
+    await world.attachMockRoutes(borrowerCtx);
+
+    const lenderPage = await lenderCtx.newPage();
+    const borrowerPage = await borrowerCtx.newPage();
+
+    await loginAndOnboardUser(lenderPage, 'lender.tier@poornima.edu.in', '123456', 'Lender Tier');
+    await lenderPage.goto('/add');
+    await lenderPage.getByLabel(/Item Title/i).fill('Sony Mirrorless Camera');
+    await lenderPage.getByLabel(/Estimated Original Value/i).fill('15000');
+    await lenderPage.getByLabel(/Description/i).fill('Camera body for college media club event.');
+    await lenderPage.getByRole('button', { name: /Post Resource/i }).click();
+    await expect(lenderPage).toHaveURL(/\/item\//);
+    const highTierItemPath = new URL(lenderPage.url()).pathname;
+
+    await loginAndOnboardUser(borrowerPage, 'borrower.tier@poornima.edu.in', '654321', 'New Student');
+    await borrowerPage.goto(highTierItemPath);
+    await expect(borrowerPage.getByText(/New-Member Tier Limit \(Up to ₹500\)/i)).toBeVisible();
+    await expect(borrowerPage.getByText(/0\/2/i)).toBeVisible();
+    await expect(borrowerPage.getByRole('button', { name: /Request Item/i })).toBeDisabled();
 
     await lenderCtx.close();
     await borrowerCtx.close();

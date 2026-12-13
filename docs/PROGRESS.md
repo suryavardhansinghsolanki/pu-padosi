@@ -90,7 +90,13 @@
   - [x] Added `lender_attested` pickup fallback (`lender_attest_pickup` -> `24h` borrower confirm/dispute via `respond_attested_pickup` -> idempotent `process_pending_attested_handovers()` via `pg_cron` / app-open catch-up), flagged visibly on `LoanDetailPage` and `AdminPage`
   - [x] Hardened `issue_handover_qr`, `confirm_handover_qr`, and `lender_attest_pickup` with row locks blocking cancelled or concurrently active listings
   - [x] Added Phase 2 Vitest, React Testing Library, SQL/RLS isolation checks, and 2-user Playwright E2E coverage
-- [ ] **Accountability Phase 3 – Return & Overdue Enforcement (`pg_cron` + Catch-Up, Borrow Locks, Nudges, Extensions, Caps)**
+- [x] **Accountability Phase 3 – Return & Overdue Enforcement (`0015_accountability_phase3_return_overdue.sql`)**
+  - [x] Added idempotent `run_overdue_and_reminder_sweep()` engine (`due-24h`, `due`, `+1d`, `+3d` escalating reminders + `pg_cron` 15-min schedule + `sync_my_loan_reminders()` catch-up)
+  - [x] Added automatic system `borrow_lock` sanction on overdue flip (`uq_active_system_borrow_lock_per_loan`), auto-lifted upon confirmed return, plus policy-driven late-return Karma penalty (`karma_late_return`)
+  - [x] Added one-tap lender Nudge (`send_loan_nudge`, configurable cooldown) and borrower extension (`loan_extensions`, `request_loan_extension`, `respond_loan_extension` lifting overdue lock on approval)
+  - [x] Added 7-day overdue auto-flagging (`admin_flagged_overdue_at` + `'admin_overdue_7d'` admin alerts) and `AdminPage` Long-Overdue queue
+  - [x] Enforced concurrency-safe `assert_borrow_eligible()` (`FOR UPDATE` row lock) for overdue lock, `max_active_borrows`, and new-user low-value tier limit (`ItemDetailPage` + `PostRequestPage` banners)
+  - [x] Added Phase 3 unit, React Testing Library, SQL schema/RLS checks, and 2-user Playwright E2E coverage
 - [ ] **Accountability Phase 4 – Disputes & Appeals (Evidence Timeline, SLA, Different-Admin Appeals, Retention)**
 - [ ] **Accountability Phase 5 – Karma Stake Hold / Release / Forfeit**
 - [ ] **Accountability Phase 6 – Trust Visibility, Sanction Ladder, Anti-Abuse & Money Safeguard**
@@ -125,7 +131,6 @@ See [PRE_DEPLOY_AUDIT_HANDOFF.md](./PRE_DEPLOY_AUDIT_HANDOFF.md) for the full is
 
 ## Handoff Context (For Claude / Codex / Teammates)
 If you are continuing this project in a fresh session:
-1. Confirm you are on branch `audit/pre-deploy` (`git status` & `git log -n 6 --oneline`) — `main` stays untouched until hardening completes.
-2. Read `docs/PRE_DEPLOY_AUDIT_HANDOFF.md` first — it lists exact completed commits, pending fixes, and verified test counts from this session.
-3. Review `supabase/migrations/0014_pre_deploy_security_perf_fixes.sql` with the user before applying it in Supabase SQL Editor (migrations `0001`–`0013` + `0001_campus_config.sql` already exist).
-4. Remember to keep every change gated by `npm run lint && npm run typecheck && npm test && npm run build && npm run security:audit`.
+1. Confirm you are on branch `feature/accountability` (`git status` & `git log -n 6 --oneline`) — `main` stays untouched while Accountability Phases 4–7 are completed.
+2. Read `docs/ACCOUNTABILITY_DESIGN.md` and apply migrations in sequence through `supabase/migrations/0015_accountability_phase3_return_overdue.sql` in Supabase SQL Editor.
+3. Remember to keep every change gated by `npm run lint && npm run typecheck && npm test && npm run build && npm run security:audit`.

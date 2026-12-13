@@ -48,6 +48,7 @@ vi.mock('../lib/admin', () => ({
     users: [],
     reports: [],
     disputedLoans: [],
+    overdueFlaggedLoans: [],
     disputePickupHandovers: {},
     listings: [],
     zones: [],
@@ -116,5 +117,57 @@ describe('AdminPage Phase 1 Accountability Config', () => {
         'Semester test window adjustment',
       );
     });
+  });
+
+  it('displays 7d+ auto-flagged overdue loans in the Reports queue', async () => {
+    const adminModule = await import('../lib/admin');
+    vi.mocked(adminModule.fetchAdminSnapshot).mockResolvedValueOnce({
+      users: [],
+      reports: [],
+      disputedLoans: [],
+      overdueFlaggedLoans: [
+        {
+          id: 'loan-over-7',
+          listing_id: 'list-9',
+          request_id: null,
+          lender_id: 'lender-1',
+          borrower_id: 'borrower-9',
+          item_title: 'TI-84 Graphing Calculator',
+          estimated_value_inr: 1200,
+          meetup_point_id: null,
+          borrower_note: '',
+          status: 'overdue',
+          due_at: new Date(Date.now() - 8 * 86_400_000).toISOString(),
+          accepted_at: '2026-12-01T10:00:00Z',
+          handed_over_at: '2026-12-01T11:00:00Z',
+          returned_at: null,
+          dispute_reason: null,
+          admin_flagged_overdue_at: new Date(Date.now() - 86_400_000).toISOString(),
+          created_at: '2026-12-01T09:00:00Z',
+          updated_at: '2026-12-10T09:00:00Z',
+        },
+      ],
+      disputePickupHandovers: {},
+      listings: [],
+      zones: [],
+      departments: [],
+      meetupPoints: [],
+      policyConfig: [],
+      auditLogs: [],
+    });
+
+    render(
+      <MemoryRouter>
+        <AdminPage />
+      </MemoryRouter>,
+    );
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Reports \(1\)/i }));
+    expect(
+      await screen.findByText(/Long-Overdue Loans — 7d\+ Auto-Flagged \(1\)/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText('TI-84 Graphing Calculator')).toBeInTheDocument();
+    expect(screen.getByText(/8d overdue/i)).toBeInTheDocument();
   });
 });

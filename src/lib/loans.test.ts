@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   areAllAccessoriesChecked,
+  canRequestExtensionSummary,
   canTransitionLoan,
   getNoShowWaitStatus,
+  getNudgeCooldownStatus,
   parseHandoverQrText,
   requestBorrowSchema,
 } from './loans';
@@ -87,5 +89,71 @@ describe('getNoShowWaitStatus', () => {
       eligible: true,
       minutesRemaining: 0,
     });
+  });
+});
+
+describe('getNudgeCooldownStatus', () => {
+  it('allows nudging when never nudged or cooldown elapsed, and computes remaining time during cooldown', () => {
+    const t0 = new Date('2026-12-12T10:00:00Z');
+    expect(getNudgeCooldownStatus(null, 24, t0.getTime())).toEqual({
+      eligible: true,
+      hoursRemaining: 0,
+      minutesRemaining: 0,
+    });
+
+    const after2h15m = t0.getTime() + (2 * 60 + 15) * 60_000;
+    expect(getNudgeCooldownStatus(t0.toISOString(), 24, after2h15m)).toEqual({
+      eligible: false,
+      hoursRemaining: 21,
+      minutesRemaining: 1305,
+    });
+
+    const after24h = t0.getTime() + 24 * 60 * 60_000;
+    expect(getNudgeCooldownStatus(t0.toISOString(), 24, after24h)).toEqual({
+      eligible: true,
+      hoursRemaining: 0,
+      minutesRemaining: 0,
+    });
+  });
+});
+
+describe('canRequestExtensionSummary', () => {
+  it('enforces max extensions and blocks duplicate pending requests or closed loans', () => {
+    expect(
+      canRequestExtensionSummary({ status: 'handed_over', extension_count: 0 }, [], 1),
+    ).toEqual({
+      eligible: true,
+      pendingExtension: null,
+      reason: null,
+    });
+
+    const pendingRes = canRequestExtensionSummary(
+      { status: 'overdue', extension_count: 0 },
+      [
+        {
+          id: 'ext-1',
+          loan_id: 'loan-1',
+          requested_by: 'borrower-1',
+          requested_hours: 24,
+          previous_due_at: '2026-12-12T10:00:00Z',
+          requested_due_at: '2026-12-13T10:00:00Z',
+          reason: '',
+          status: 'pending',
+          responded_by: null,
+          responded_at: null,
+          created_at: '2026-12-12T10:05:00Z',
+        },
+      ],
+      1,
+    );
+    expect(pendingRes.eligible).toBe(false);
+    expect(pendingRes.pendingExtension?.id).toBe('ext-1');
+
+    expect(
+      canRequestExtensionSummary({ status: 'overdue', extension_count: 1 }, [], 1).eligible,
+    ).toBe(false);
+    expect(
+      canRequestExtensionSummary({ status: 'returned', extension_count: 0 }, [], 1).eligible,
+    ).toBe(false);
   });
 });
