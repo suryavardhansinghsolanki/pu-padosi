@@ -169,4 +169,51 @@ begin
   end if;
 end $$;
 
+-- 8. Verify Phase 4 disputes schema, different-admin appeal check, retention & audited chat RPC
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'loan_disputes_appeal_different_admin'
+  ) then
+    raise exception 'FAIL: loan_disputes_appeal_different_admin constraint missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_indexes
+    where schemaname = 'public' and indexname = 'uq_active_dispute_per_loan'
+  ) then
+    raise exception 'FAIL: uq_active_dispute_per_loan missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint where conname = 'sanctions_dispute_id_fkey'
+  ) then
+    raise exception 'FAIL: sanctions_dispute_id_fkey missing';
+  end if;
+
+  if not exists (
+    select 1 from storage.buckets where id = 'dispute-evidence' and public = false
+  ) then
+    raise exception 'FAIL: private dispute-evidence bucket missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc where proname = 'open_loan_dispute' and pronamespace = 'public'::regnamespace
+  ) or not exists (
+    select 1 from pg_proc where proname = 'respond_to_loan_dispute' and pronamespace = 'public'::regnamespace
+  ) or not exists (
+    select 1 from pg_proc where proname = 'admin_decide_dispute' and pronamespace = 'public'::regnamespace
+  ) or not exists (
+    select 1 from pg_proc where proname = 'appeal_dispute_decision' and pronamespace = 'public'::regnamespace
+  ) or not exists (
+    select 1 from pg_proc where proname = 'admin_decide_appeal' and pronamespace = 'public'::regnamespace
+  ) or not exists (
+    select 1 from pg_proc where proname = 'admin_get_dispute_chat' and pronamespace = 'public'::regnamespace
+  ) or not exists (
+    select 1 from pg_proc where proname = 'purge_expired_dispute_evidence' and pronamespace = 'public'::regnamespace
+  ) then
+    raise exception 'FAIL: required Phase 4 dispute RPC missing';
+  end if;
+end $$;
+
 rollback;
