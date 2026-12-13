@@ -1,0 +1,13 @@
+---
+description: Universal project rules, handoff state, and phase execution discipline for PU Padosi
+alwaysApply: true
+---
+
+# PU Padosi — Cursor Agent Rules
+
+1. **Read `AI_HANDOFF.md` FIRST** before proposing or making any code/SQL edits. It contains the complete repository file map, branch state (`feature/accountability` vs live Vercel `main`), locked design decisions, and ordered pending queue (`Accountability Phases 5–7` and `Phase 9` `.com` launch).
+2. If the user asks to **"complete all pending work"**, execute strictly one phase at a time from `AI_HANDOFF.md` Section 4 and stop cleanly at phase gates when SQL execution or user review is needed.
+3. **Never edit applied SQL migrations (`0001`–`0016`)**; always add new migrations (`0017_...`, `0018_...`) and present the SQL summary for Supabase SQL Editor.
+4. Preserve all `@poornima.edu.in` domain locks (UI/Zod + Auth trigger + RLS), EXIF/GPS image stripping (`src/lib/imageMetadata.ts`), server-authoritative Karma/loans/sanctions/QR logic, and zero secrets in code/logs.
+5. Do not re-add the removed optional accessories checklist on `AddItemPage.tsx`.
+6. Gate every phase with `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, and `npm run security:audit` (+ `npm run test:e2e` for UI/flow changes). Update `AI_HANDOFF.md`, `docs/PROGRESS.md`, `docs/ARCHITECTURE.md`, and `docs/TOOLS_USED.md`, then commit & push cleanly to GitHub.

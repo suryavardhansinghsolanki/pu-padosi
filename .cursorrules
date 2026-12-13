@@ -1,0 +1,8 @@
+# PU Padosi — Universal AI Rules
+
+BEFORE doing any work in this repository, read `AI_HANDOFF.md` in the root directory.
+Follow `CLAUDE.md`, `AGENTS.md`, and `.cursor/rules/pu-padosi.mdc`:
+- Execute pending phases in `AI_HANDOFF.md` strictly one phase at a time (`Accountability Phases 5-7`, then merge to `main`, then `Phase 9`).
+- Never modify applied migrations (`0001`-`0016`); add new numbered SQL migrations (`0017_...`, `0018_...`).
+- Enforce `@poornima.edu.in` domain lock, EXIF/GPS image stripping, server-side Karma/loan state authority, and zero committed secrets.
+- Always pass `npm run lint && npm run typecheck && npm test && npm run build && npm run security:audit` before committing or pushing.

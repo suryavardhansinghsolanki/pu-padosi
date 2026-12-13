@@ -66,7 +66,7 @@ See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the data model and securi
 
 ## Project status
 
-The project tracker records the core product phases and Accountability Phases 1–2 as completed. Production deployment is **not yet marked complete**. The pre-deploy handoff lists pending review/application of migration `0014`, remaining audit checks, and the Phase 9 deployment and mobile smoke test. Accountability Phases 3–7 are also listed as pending. See [docs/PROGRESS.md](./docs/PROGRESS.md) and [docs/PRE_DEPLOY_AUDIT_HANDOFF.md](./docs/PRE_DEPLOY_AUDIT_HANDOFF.md) for the current gate and exact remaining work.
+The project tracker records Core Phases 0–8, Pre-Deploy Audit (`0014`), and Accountability Phases 1–4 (`0012`–`0016`) as implemented on branch `feature/accountability`, while `main` (`https://pu-padosi.vercel.app/`) is live on Vercel through Accountability Phase 3 + Pre-Deploy Audit (`0014`). Pending work covers applying migrations `0013`–`0016` in Supabase SQL Editor, completing Accountability Phases 5–7, and later executing the `.com` custom domain move. See [AI_HANDOFF.md](./AI_HANDOFF.md), [docs/PROGRESS.md](./docs/PROGRESS.md), and [docs/PRE_DEPLOY_AUDIT_HANDOFF.md](./docs/PRE_DEPLOY_AUDIT_HANDOFF.md) for the exact state and remaining queue.
 
 ## Run locally
 
@@ -148,6 +148,7 @@ The domain points to the web app; it does not host the database. Supabase contin
 
 ## Project links
 
+- **[Master AI Handoff & Pending Work Guide](./AI_HANDOFF.md)** *(Start here for Antigravity / Claude / Codex / Cursor)*
 - [Project overview and product rules](./docs/PROJECT_OVERVIEW.md)
 - [Architecture and database/security model](./docs/ARCHITECTURE.md)
 - [Progress and phase gates](./docs/PROGRESS.md)
