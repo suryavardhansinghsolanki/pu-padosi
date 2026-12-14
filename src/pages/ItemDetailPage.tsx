@@ -20,6 +20,7 @@ import { useAuth } from '../contexts/useAuth';
 import { fetchMyBorrowEligibility } from '../lib/accountability';
 import { resolveAvatarUrl } from '../lib/avatars';
 import { fetchCampusConfig } from '../lib/campusConfig';
+import { computeRequiredStakeKarma } from '../lib/karma';
 import {
   fetchListingById,
   fetchMyWishlistIds,
@@ -126,8 +127,12 @@ export function ItemDetailPage() {
       eligibility.max_allowed_value_inr != null &&
       listing.estimated_value_inr > eligibility.max_allowed_value_inr,
   );
+  const stakeInfo = computeRequiredStakeKarma(listing?.estimated_value_inr);
+  const insufficientStakeKarma = Boolean(
+    eligibility && stakeInfo.stakeKarma > 0 && eligibility.available_karma < stakeInfo.stakeKarma,
+  );
   const borrowBlockedByEligibility = Boolean(
-    eligibility && (!eligibility.allowed || newUserValueBlocked),
+    eligibility && (!eligibility.allowed || newUserValueBlocked || insufficientStakeKarma),
   );
   const ownerZone = listing?.owner?.zone_id ? zonesById.get(listing.owner.zone_id)?.name : null;
   const ownerDept = listing?.owner?.department_id
@@ -541,6 +546,36 @@ export function ItemDetailPage() {
                           onChange={(e) => setBorrowNote(e.target.value)}
                           className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-pu-navy focus:outline-none"
                         />
+                      </div>
+
+                      <div
+                        className={`rounded-xl border p-3 text-xs ${
+                          insufficientStakeKarma
+                            ? 'border-red-200 bg-red-50 text-red-900'
+                            : 'border-amber-200 bg-pu-gold-soft/40 text-slate-800'
+                        }`}
+                      >
+                        <p className="flex items-center justify-between gap-2 font-bold">
+                          <span>Karma Stake ({stakeInfo.tierLabel} Tier)</span>
+                          <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-extrabold text-pu-navy">
+                            {stakeInfo.stakeKarma} Karma
+                          </span>
+                        </p>
+                        <p className="mt-1 text-[11px] leading-relaxed">
+                          Held only at pickup and auto-released 48h after a clean return (not money).
+                          {eligibility && (
+                            <>
+                              {' '}
+                              Your available Karma: <strong>{eligibility.available_karma}</strong>.
+                            </>
+                          )}
+                        </p>
+                        {insufficientStakeKarma && (
+                          <p className="mt-1 font-semibold text-red-800">
+                            Need {stakeInfo.stakeKarma - (eligibility?.available_karma ?? 0)} more available
+                            Karma to request this item.
+                          </p>
+                        )}
                       </div>
 
                       <button

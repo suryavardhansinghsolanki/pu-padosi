@@ -584,6 +584,7 @@ function createMockSupabaseWorld() {
             400,
           );
         }
+        const stakeKarma = estVal == null || estVal <= 500 ? 5 : estVal <= 3000 ? 15 : 30;
         const loan = {
           id: `55555555-5555-4555-8555-${String(loans.length + 1).padStart(12, '0')}`,
           listing_id: listing?.id ?? null,
@@ -592,6 +593,9 @@ function createMockSupabaseWorld() {
           borrower_id: activeUser.id,
           item_title: listing?.title ?? 'Item',
           estimated_value_inr: listing?.estimated_value_inr ?? null,
+          stake_karma: stakeKarma,
+          stake_status: 'none',
+          stake_settled_at: null,
           accessories_snapshot: listing?.accessories ?? [],
           meetup_point_id: body.p_meetup_point_id,
           borrower_note: body.p_note ?? '',
@@ -689,6 +693,9 @@ function createMockSupabaseWorld() {
           if (body.p_phase === 'pickup') {
             loan.status = 'handed_over';
             loan.handed_over_at = new Date().toISOString();
+            if ((loan.stake_karma ?? 0) > 0) {
+              loan.stake_status = 'held';
+            }
           } else {
             loan.status = 'returned';
             loan.returned_at = new Date().toISOString();
@@ -1018,6 +1025,13 @@ function createMockSupabaseWorld() {
           loan.status = 'returned';
           loan.returned_at = loan.returned_at ?? nowIso;
           loan.is_item_permanently_lost = Boolean(body.p_mark_item_lost);
+          const damageLossFault =
+            body.p_fault_party === 'borrower' &&
+            ['karma_penalty', 'temp_suspension', 'ban'].includes(String(body.p_outcome));
+          if ((loan.stake_karma ?? 0) > 0) {
+            loan.stake_status = damageLossFault ? 'forfeited' : 'released';
+            loan.stake_settled_at = nowIso;
+          }
           const listing = listings.find((l) => l.id === loan.listing_id);
           if (listing) {
             listing.is_frozen_dispute = false;
@@ -1070,6 +1084,14 @@ function createMockSupabaseWorld() {
         dispute.appeal_decided_at = nowIso;
         dispute.status = 'appeal_decided';
         dispute.updated_at = nowIso;
+        const loan = loans.find((l) => l.id === dispute.loan_id);
+        if (loan && (loan.stake_karma ?? 0) > 0) {
+          const stillFault =
+            body.p_fault_party === 'borrower' &&
+            ['karma_penalty', 'temp_suspension', 'ban'].includes(String(body.p_outcome));
+          loan.stake_status = stillFault ? 'forfeited' : 'released';
+          loan.stake_settled_at = nowIso;
+        }
         return json(dispute);
       }
 
@@ -1663,8 +1685,9 @@ test.describe('PU Padosi Hardening & End-to-End Borrow Cycle', () => {
     await admin1Page.getByRole('button', { name: /Submit Dispute Decision/i }).click();
     await expect(admin1Page.getByText(/Ruling \(karma_penalty\)/i)).toBeVisible();
 
-    // 5. Borrower appeals once -> Admin 1 is blocked; Admin 2 resolves appeal
+    // 5. Borrower sees held stake forfeited, appeals once -> Admin 1 blocked; Admin 2 overturns & restores stake
     await borrowerPage.reload();
+    await expect(borrowerPage.getByText(/5 Karma forfeited to lender/i)).toBeVisible();
     await borrowerPage
       .getByLabel(/Disagree\? File 1 Appeal/i)
       .fill('Pickup photo showed existing scratch near battery bay.');
@@ -1691,6 +1714,8 @@ test.describe('PU Padosi Hardening & End-to-End Borrow Cycle', () => {
       .fill('Overturned: pickup evidence shows pre-existing wear.');
     await admin2Page.getByRole('button', { name: /Submit Appeal Ruling \(2nd Admin\)/i }).click();
     await expect(admin2Page.getByText(/Appeal \(no_fault\)/i)).toBeVisible();
+    await borrowerPage.reload();
+    await expect(borrowerPage.getByText(/5 Karma released back to borrower/i)).toBeVisible();
 
     await lenderCtx.close();
     await borrowerCtx.close();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeOnTimeStreak,
+  computeRequiredStakeKarma,
   formatKarmaEntryMeta,
   formatLendBorrowBalance,
   resolveKarmaBreakdown,
@@ -134,5 +135,15 @@ describe('formatKarmaEntryMeta', () => {
       typeLabel: 'Stake Forfeited',
       deltaLabel: 'Forfeited',
     });
+  });
+});
+
+describe('computeRequiredStakeKarma', () => {
+  it('maps Low, Medium, and High value tiers to default Karma stakes', () => {
+    expect(computeRequiredStakeKarma(null)).toEqual({ tierLabel: 'Low', stakeKarma: 5 });
+    expect(computeRequiredStakeKarma(500)).toEqual({ tierLabel: 'Low', stakeKarma: 5 });
+    expect(computeRequiredStakeKarma(501)).toEqual({ tierLabel: 'Medium', stakeKarma: 15 });
+    expect(computeRequiredStakeKarma(3000)).toEqual({ tierLabel: 'Medium', stakeKarma: 15 });
+    expect(computeRequiredStakeKarma(3001)).toEqual({ tierLabel: 'High', stakeKarma: 30 });
   });
 });

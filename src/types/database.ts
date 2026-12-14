@@ -169,6 +169,8 @@ export const LOAN_STATUSES = [
 export type LoanStatus = (typeof LOAN_STATUSES)[number];
 export type HandoverPhase = 'pickup' | 'return';
 
+export type StakeStatus = 'none' | 'held' | 'released' | 'forfeited';
+
 export interface Loan {
   id: string;
   listing_id: string | null;
@@ -177,6 +179,9 @@ export interface Loan {
   borrower_id: string;
   item_title: string;
   estimated_value_inr: number | null;
+  stake_karma?: number;
+  stake_status?: StakeStatus;
+  stake_settled_at?: string | null;
   accessories_snapshot?: string[];
   meetup_point_id: string | null;
   borrower_note: string;
