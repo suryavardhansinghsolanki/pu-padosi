@@ -253,4 +253,37 @@ begin
   end if;
 end $$;
 
+-- 10. Accountability Phase 6 checks: min_borrower_tier, self-lend block, public_trust_stats
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'listings' and column_name = 'min_borrower_tier'
+  ) then
+    raise exception 'FAIL: listings.min_borrower_tier missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint where conname = 'loans_distinct_parties'
+  ) then
+    raise exception 'FAIL: loans_distinct_parties constraint missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_views where schemaname = 'public' and viewname = 'public_trust_stats'
+  ) then
+    raise exception 'FAIL: public_trust_stats view missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc where proname = 'compute_user_trust_tier' and pronamespace = 'public'::regnamespace
+  ) or not exists (
+    select 1 from pg_proc where proname = 'trust_tier_rank' and pronamespace = 'public'::regnamespace
+  ) or not exists (
+    select 1 from pg_proc where proname = 'get_public_trust_stats' and pronamespace = 'public'::regnamespace
+  ) then
+    raise exception 'FAIL: required Phase 6 trust RPC missing';
+  end if;
+end $$;
+
 rollback;
