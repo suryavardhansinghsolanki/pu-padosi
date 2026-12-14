@@ -41,4 +41,4 @@
 ## 5. AI Tools Used (Hackathon Rules 17 & 21)
 - **Claude (R&D Report & Architecture Input):** Used during problem research (`Community Resource Sharing: R&D Report`) and available for repo handoff via `CLAUDE.md`.
 - **Antigravity / Gemini AI Coding Assistant:** Used for phased architecture design, TypeScript/React/SQL implementation, test generation, and documentation.
-- **OpenAI Codex Handoff Support:** `AGENTS.md` and `docs/PROGRESS.md` maintained for seamless multi-tool continuity.
+- **Multi-Agent Continuity:** `AI_HANDOFF.md`, `AGENTS.md`, `CLAUDE.md`, `docs/PROGRESS.md`, `docs/ACCOUNTABILITY_DESIGN.md`, and `docs/ARCHITECTURE.md` maintained across Accountability Phases 1–7 (`0001`–`0018`).

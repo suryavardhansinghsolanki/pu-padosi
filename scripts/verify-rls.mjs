@@ -345,7 +345,53 @@ async function main() {
     });
     assert.ok(invalidTransition, 'Invalid loan transition accepted -> returned MUST fail');
 
-    console.log('ALL LIVE RLS, STORAGE & PHASE 1-2 ACCOUNTABILITY ISOLATION CHECKS PASSED!');
+    // 10. Accountability Phases 3-6 Isolation: Sanctions, Disputes, Extensions & Non-Admin RPC Blocks
+    const { data: leakedSanctions } = await clientC
+      .from('sanctions')
+      .select('*')
+      .eq('user_id', userA.data.user.id);
+    assert.equal(leakedSanctions?.length ?? 0, 0, 'User C must NOT read User A sanctions');
+
+    const { data: leakedDisputes } = await clientC
+      .from('loan_disputes')
+      .select('*')
+      .eq('loan_id', createdLoanId);
+    assert.equal(leakedDisputes?.length ?? 0, 0, 'User C must NOT read User A/B loan_disputes');
+
+    const { data: leakedExtensions } = await clientC
+      .from('loan_extensions')
+      .select('*')
+      .eq('loan_id', createdLoanId);
+    assert.equal(leakedExtensions?.length ?? 0, 0, 'User C must NOT read User A/B loan_extensions');
+
+    const { data: leakedAudit } = await clientA.from('admin_audit_logs').select('*').limit(1);
+    assert.equal(leakedAudit?.length ?? 0, 0, 'Non-admin User A must NOT read admin_audit_logs');
+
+    const { error: nonAdminPolicyErr } = await clientA.rpc('admin_update_policy_config', {
+      p_key: 'max_active_borrows',
+      p_value_json: 99,
+      p_reason: 'non-admin tamper attempt',
+    });
+    assert.ok(nonAdminPolicyErr, 'Non-admin MUST NOT update policy_config');
+
+    const { error: nonAdminDisputeErr } = await clientA.rpc('admin_decide_dispute', {
+      p_dispute_id: createdLoanId,
+      p_outcome: 'no_fault',
+      p_fault_party: 'none',
+      p_decision_reason: 'non-admin tamper attempt',
+    });
+    assert.ok(nonAdminDisputeErr, 'Non-admin MUST NOT call admin_decide_dispute');
+
+    const { data: trustStats, error: trustErr } = await clientA.rpc('get_public_trust_stats', {
+      p_user_ids: [userB.data.user.id],
+    });
+    assert.ifError(trustErr);
+    if (Array.isArray(trustStats) && trustStats[0]) {
+      assert.ok(!('email' in trustStats[0]), 'get_public_trust_stats must NOT expose email');
+      assert.ok(!('room_number' in trustStats[0]), 'get_public_trust_stats must NOT expose room_number');
+    }
+
+    console.log('ALL LIVE RLS, STORAGE & ACCOUNTABILITY PHASE 1-6 ISOLATION CHECKS PASSED!');
   } finally {
     if (uploadedHandoverPath) {
       await adminClient.storage.from('handover-photos').remove([uploadedHandoverPath]);

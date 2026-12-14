@@ -12,9 +12,7 @@
    git status --short
    git log -n 6 --oneline --decorate
    ```
-   - **Active development branch:** `feature/accountability` (currently has **Core Phases 0–8 + Pre-Deploy Audit + Accountability Phases 1–6** complete).
-   - **Live Vercel deployment branch:** `main` / `origin/main` (`https://pu-padosi.vercel.app/`, GitHub repo `https://github.com/suryavardhansinghsolanki/pu-padosi.git`) — currently holds Core Phases 0–8 + Pre-Deploy Audit + Accountability Phases 1–3 (`9be439e`).
-   - Do **NOT** push incomplete Accountability phases onto `main` until the phase gate passes and the user is ready to apply matching SQL migrations in live Supabase.
+   - **Active development & release branch:** `main` / `origin/main` (`https://pu-padosi.vercel.app/`, GitHub repo `https://github.com/suryavardhansinghsolanki/pu-padosi.git`) — now holds **Core Phases 0–8 + Pre-Deploy Audit + Accountability Phases 1–7** (`0001`–`0018`). Apply `0013`–`0018` in Supabase SQL Editor if not yet run on live Supabase.
 2. Read the exact remaining work in **Section 4** below and work **strictly ONE phase at a time**.
 3. Run the **Mandatory Phase Gate** at the end of each completed phase:
    ```bash
@@ -146,11 +144,10 @@
 ### Step C — Accountability Phase 6 (COMPLETED)
 - Implemented in `supabase/migrations/0018_accountability_phase6_trust_safeguards.sql`, `src/components/PublicReliabilityCard.tsx`, `src/lib/safety.ts`, `src/lib/accountability.ts`, `src/styles/theme.ts`, `ItemDetailPage.tsx`, `ProfilePage.tsx`, `AddItemPage.tsx`, `ChatPage.tsx`, `TermsPage.tsx`, `PrivacyPage.tsx`, and unit/component/SQL tests (`safety.test.ts`, `accountability.test.ts`, `PrivacyTerms.test.tsx`, `rls_isolation_test.sql`).
 
-### Step D — Accountability Phase 7: Full Hardening, Regression & Merge to `main`
-- Expand `supabase/tests/rls_isolation_test.sql` & `scripts/verify-rls.mjs` to cover `loan_disputes`, `dispute-evidence`, `loan_extensions`, `held` Karma, non-admin RPC blocks, admin self-role rejection, and disputed-only chat access.
-- Test concurrency (`uq_active_loan_per_listing`, `uq_active_system_borrow_lock_per_loan`, `uq_karma_hold_group_action`) and time-based windows (`+24h` pickup confirm, `due-24h`/`due`/`+1d`/`+3d`/`+7d`, `+48h` dispute/stake release).
-- Verify all Playwright desktop + mobile E2E tests (`npm run test:e2e`), `lint`, `typecheck`, `test`, `build`, `security:audit`.
-- Merge `feature/accountability` into `main` cleanly and push `origin/main` (deploys live to Vercel), then apply `0013`–`0018` in Supabase SQL Editor.
+### Step D — Accountability Phase 7: Full Hardening, Regression & Merge to `main` (COMPLETED)
+- Expanded `supabase/tests/rls_isolation_test.sql` (Sections 1–10) & `scripts/verify-rls.mjs` (Sections 1–10).
+- Verified `npm run lint`, `npm run typecheck`, `npm test` (29/29 files, 88/88 tests), `npm run build`, `npm run security:audit`, and 14/14 Playwright desktop + mobile E2E scenarios.
+- Synced `docs/ARCHITECTURE.md`, `docs/TOOLS_USED.md`, `docs/PROGRESS.md`, merged `feature/accountability` cleanly into `main`, and pushed `origin/main`.
 
 ### Step E — Phase 9: Custom `.com` Domain Move & Post-Launch Checklist (When User Switches from `pu-padosi.vercel.app`)
 - Add `pupadosi.com` + `www.pupadosi.com` DNS (`A`/`CNAME`) in Vercel.

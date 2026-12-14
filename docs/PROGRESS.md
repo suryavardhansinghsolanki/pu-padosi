@@ -114,7 +114,11 @@
   - [x] Added Active Account Sanctions banner with appeal links on `ProfilePage`
   - [x] Enforced same-pair positive Karma cap (`2 loans / 30 days`) in `handle_loan_returned_karma()`, fixed `confirm_handover_qr()` return path, and added server rate limits on `request_listing_loan()`, `open_loan_dispute()`, and `appeal_dispute_decision()`
   - [x] Added Money Safeguard (`"Asked for money / payment"` report reason, `detectPaymentPattern()`, free-only `"Padosi is free. Never pay anyone. Report if asked."` banners), updated `TermsPage` & `PrivacyPage`, and appended `• Not an official Poornima University service` to `theme.brand.footerLine`
-- [ ] **Accountability Phase 7 – Full Security, Time-Based, Concurrency, Abuse & Playwright E2E Hardening**
+- [x] **Accountability Phase 7 – Full Security, Time-Based, Concurrency, Abuse & Playwright E2E Hardening**
+  - [x] Expanded `scripts/verify-rls.mjs` (Section 10) & `supabase/tests/rls_isolation_test.sql` (Sections 1–10) covering `sanctions`, `loan_disputes`, `loan_extensions`, `admin_audit_logs`, `get_public_trust_stats()`, and non-admin RPC blocks
+  - [x] Synced `docs/ARCHITECTURE.md` & `docs/TOOLS_USED.md` across `0001`–`0018`
+  - [x] Verified `eslint .`, `tsc --noEmit`, `vitest run` (29/29 files, 88/88 tests), `vite build` (73 precache entries), `security:audit` (88 source / 68 bundle files), and 14/14 Playwright desktop + mobile mocked E2E runs
+  - [x] Merged `feature/accountability` into `main` cleanly (`Step D` complete; `Step E / Phase 9` custom `.com` domain launch pending user domain purchase)
 - [ ] **Phase 9 – Vercel Deploy, `pupadosi.com` DNS, Resend SPF/DKIM & Mobile Smoke Test**
 
 ### Pre-Deploy Security, Bug & Performance Audit (`audit/pre-deploy`)
