@@ -79,4 +79,28 @@ describe('AddItemPage', () => {
     expect(screen.getByText(/automatically switched to Give Free/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Lifetime$/i })).toBeInTheDocument();
   });
+
+  it('opens Camera, File, and Folder photo upload options when Add Photo is clicked', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AddItemPage />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Add Photo/i }));
+
+    expect(screen.getByRole('menuitem', { name: /Camera/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /File/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Folder/i })).toBeInTheDocument();
+
+    expect(screen.getByTestId('photo-camera-input')).toHaveAttribute('capture', 'environment');
+    expect(screen.getByTestId('photo-folder-input')).toHaveAttribute('webkitdirectory');
+
+    await user.click(screen.getByRole('menuitem', { name: /Camera/i }));
+    expect(screen.getByRole('dialog', { name: /Shoot Item Photo/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Native Camera/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Close camera/i }));
+    expect(screen.queryByRole('dialog', { name: /Shoot Item Photo/i })).not.toBeInTheDocument();
+  });
 });
