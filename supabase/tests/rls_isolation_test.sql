@@ -216,4 +216,41 @@ begin
   end if;
 end $$;
 
+-- 9. Accountability Phase 5 checks: loan stake columns, index, and stake RPCs
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'loans' and column_name = 'stake_karma'
+  ) or not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'loans' and column_name = 'stake_status'
+  ) then
+    raise exception 'FAIL: Phase 5 loans stake columns missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_indexes
+    where schemaname = 'public' and indexname = 'idx_loans_stake_held_returned'
+  ) then
+    raise exception 'FAIL: idx_loans_stake_held_returned missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc where proname = 'compute_required_stake_karma' and pronamespace = 'public'::regnamespace
+  ) or not exists (
+    select 1 from pg_proc where proname = 'hold_loan_stake' and pronamespace = 'public'::regnamespace
+  ) or not exists (
+    select 1 from pg_proc where proname = 'release_loan_stake' and pronamespace = 'public'::regnamespace
+  ) or not exists (
+    select 1 from pg_proc where proname = 'forfeit_loan_stake' and pronamespace = 'public'::regnamespace
+  ) or not exists (
+    select 1 from pg_proc where proname = 'reverse_forfeited_loan_stake_on_appeal' and pronamespace = 'public'::regnamespace
+  ) or not exists (
+    select 1 from pg_proc where proname = 'release_eligible_loan_stakes' and pronamespace = 'public'::regnamespace
+  ) then
+    raise exception 'FAIL: required Phase 5 stake RPC missing';
+  end if;
+end $$;
+
 rollback;
