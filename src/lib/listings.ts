@@ -107,6 +107,7 @@ export const createListingSchema = z
       .array(z.string().trim().min(2).max(50))
       .max(12, 'You can list up to 12 accessories.')
       .default([]),
+    minBorrowerTier: z.enum(['New', 'Regular', 'Trusted']).default('New'),
   })
   .superRefine((val, ctx) => {
     const match = findProhibitedItemMatch(val.title, val.description);
@@ -327,6 +328,7 @@ export async function createListing(
         available_until: availableUntilIso,
         photo_paths: uploadedPaths,
         accessories: normalizeAccessories(input.accessories ?? []),
+        min_borrower_tier: input.minBorrowerTier ?? 'New',
         max_duration_hours: computedHours,
       })
       .select('*')

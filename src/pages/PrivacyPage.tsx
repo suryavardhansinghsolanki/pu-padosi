@@ -57,9 +57,16 @@ export function PrivacyPage() {
                   <code>@poornima.edu.in</code> email address and optional Hostel Room Number.
                 </li>
                 <li>
-                  <strong>Loan handover photos:</strong> Stored in a private bucket accessible{' '}
-                  <em>only</em> to the two participants of that loan (and campus admins if a
-                  dispute is raised).
+                  <strong>Loan handover &amp; dispute evidence:</strong> Condition photos and dispute
+                  evidence are stored in private buckets accessible <em>only</em> to the two loan
+                  participants and campus admins. Heavy dispute photos and chat transcripts are
+                  automatically purged after the configured retention period (default 30 days after
+                  closure). Admin chat access is allowed only on disputed loans and is audit-logged.
+                </li>
+                <li>
+                  <strong>Public reliability record:</strong> Other students see only aggregate
+                  counts (On-Time %, Completed Loans, Streak, and Trust Tier) — never your dispute
+                  history or active sanctions.
                 </li>
                 <li>
                   <strong>Chat protection:</strong> Phone numbers and email addresses typed into
@@ -74,8 +81,8 @@ export function PrivacyPage() {
                 You may delete your account anytime from <strong>Profile → Delete Account</strong>{' '}
                 once you have no active unreturned loans. Deletion immediately removes your email,
                 display name, room number, living zone, department, wishlist, and active sessions,
-                while retaining anonymised loan records (shown as <em>&ldquo;Deleted User&rdquo;</em>)
-                strictly for campus lending integrity.
+                while retaining anonymised loan and resolved dispute outcomes (shown as{' '}
+                <em>&ldquo;Deleted User&rdquo;</em>) strictly for campus lending integrity.
               </p>
             </div>
 

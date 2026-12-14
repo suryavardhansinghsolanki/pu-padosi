@@ -27,5 +27,7 @@ describe('PrivacyPage & TermsPage', () => {
     expect(screen.getByText(/PU Padosi Campus Community Terms/i)).toBeInTheDocument();
     expect(screen.getByText(/Prohibited Items/i)).toBeInTheDocument();
     expect(screen.getByText(/Main Gate Hub/i)).toBeInTheDocument();
+    expect(screen.getByText(/Not an official Poornima University service/i)).toBeInTheDocument();
+    expect(screen.getByText(/does not provide insurance/i)).toBeInTheDocument();
   });
 });

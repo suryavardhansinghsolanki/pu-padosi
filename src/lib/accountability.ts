@@ -4,7 +4,9 @@ import type {
   BorrowEligibility,
   LoanEventRecord,
   PolicyConfigItem,
+  PublicTrustStats,
   SanctionRecord,
+  TrustTier,
 } from '../types/database';
 
 /**
@@ -71,6 +73,42 @@ export async function fetchMyBorrowEligibility(): Promise<BorrowEligibility | nu
     throw new Error(error.message);
   }
   return (data ?? null) as BorrowEligibility | null;
+}
+
+const TRUST_TIER_ORDER: Record<TrustTier, number> = {
+  New: 1,
+  Regular: 2,
+  Trusted: 3,
+};
+
+export function meetsBorrowerTier(
+  userTier: TrustTier | null | undefined,
+  requiredTier?: TrustTier | null,
+): boolean {
+  if (!requiredTier || requiredTier === 'New') return true;
+  const currentRank = TRUST_TIER_ORDER[userTier ?? 'New'] ?? 1;
+  return currentRank >= TRUST_TIER_ORDER[requiredTier];
+}
+
+export async function fetchPublicTrustStats(
+  userIds: string[],
+): Promise<Record<string, PublicTrustStats>> {
+  const uniqueIds = Array.from(new Set(userIds.filter(Boolean)));
+  if (!supabase || uniqueIds.length === 0) return {};
+
+  const { data, error } = await supabase.rpc('get_public_trust_stats', {
+    p_user_ids: uniqueIds,
+  });
+  if (error) {
+    if (error.message.includes('get_public_trust_stats')) return {};
+    throw new Error(error.message);
+  }
+
+  const out: Record<string, PublicTrustStats> = {};
+  for (const row of (data ?? []) as PublicTrustStats[]) {
+    out[row.user_id] = row;
+  }
+  return out;
 }
 
 export async function fetchAdminAuditLogs(limit = 50): Promise<AdminAuditLogRecord[]> {

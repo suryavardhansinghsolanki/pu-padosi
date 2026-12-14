@@ -22,8 +22,10 @@ import {
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { BalanceNudgeBanner } from '../components/BalanceNudgeBanner';
+import { PublicReliabilityCard } from '../components/PublicReliabilityCard';
 import { useAuth } from '../contexts/useAuth';
 import { deleteMyAccount } from '../lib/account';
+import { fetchMyActiveSanctions, fetchPublicTrustStats } from '../lib/accountability';
 import { removeMyAvatar, resolveAvatarUrl, uploadMyAvatar } from '../lib/avatars';
 import { fetchCampusConfig } from '../lib/campusConfig';
 import {
@@ -40,6 +42,8 @@ import type {
   Department,
   KarmaLedgerEntry,
   ListingWithOwner,
+  PublicTrustStats,
+  SanctionRecord,
   TrustSummary,
   Zone,
 } from '../types/database';
@@ -50,6 +54,8 @@ export function ProfilePage() {
   const { user, profile, karmaBalance, signOut, refreshProfile } = useAuth();
   const navigate = useNavigate();
   const [summary, setSummary] = useState<TrustSummary | null>(null);
+  const [trustStats, setTrustStats] = useState<PublicTrustStats | null>(null);
+  const [activeSanctions, setActiveSanctions] = useState<SanctionRecord[]>([]);
   const [ledger, setLedger] = useState<KarmaLedgerEntry[]>([]);
   const [myListings, setMyListings] = useState<ListingWithOwner[]>([]);
   const [zoneName, setZoneName] = useState<string>('');
@@ -72,11 +78,15 @@ export function ProfilePage() {
       fetchMyKarmaLedger().catch(() => []),
       fetchMyListings(user.id).catch(() => []),
       fetchCampusConfig().catch(() => ({ zones: [], departments: [], meetupPoints: [] })),
-    ]).then(([trust, entries, items, cfg]) => {
+      fetchPublicTrustStats([user.id]).catch(() => ({} as Record<string, PublicTrustStats>)),
+      fetchMyActiveSanctions().catch(() => []),
+    ]).then(([trust, entries, items, cfg, statsMap, sanctionsList]) => {
       if (!active) return;
       setSummary(trust);
       setLedger(entries);
       setMyListings(items);
+      setTrustStats(statsMap[user.id] ?? null);
+      setActiveSanctions(sanctionsList);
       const z = cfg.zones.find((item: Zone) => item.id === profile?.zone_id);
       const d = cfg.departments.find((item: Department) => item.id === profile?.department_id);
       if (z) setZoneName(z.name);
@@ -250,7 +260,50 @@ export function ProfilePage() {
             {summary?.loans_given ?? 0} lent • {summary?.loans_taken ?? 0} borrowed
           </span>
         </div>
+
+        <div className="mt-3 text-left">
+          <PublicReliabilityCard stats={trustStats} title="My Public Reliability Card" />
+        </div>
       </section>
+
+      {activeSanctions.length > 0 && (
+        <section
+          role="alert"
+          className="space-y-2 rounded-2xl border border-red-200 bg-red-50 p-4 text-xs text-red-950 shadow-card"
+        >
+          <p className="font-extrabold">Active Account Sanctions ({activeSanctions.length})</p>
+          {activeSanctions.map((s) => (
+            <div
+              key={s.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-white p-3"
+            >
+              <div>
+                <p className="font-bold uppercase tracking-wide text-red-800">
+                  {s.sanction_type.replace('_', ' ')}
+                </p>
+                <p className="mt-0.5 text-slate-700">{s.reason}</p>
+                {s.ends_at && (
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    Ends:{' '}
+                    {new Date(s.ends_at).toLocaleString('en-IN', {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })}
+                  </p>
+                )}
+              </div>
+              {s.is_appealable && s.loan_id && (
+                <Link
+                  to={`/loans/${s.loan_id}`}
+                  className="rounded-lg bg-pu-navy px-3 py-1.5 text-[11px] font-bold text-white hover:bg-pu-navy-light"
+                >
+                  Request Appeal →
+                </Link>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
 
       {/* Friendly Borrow-Heavy Nudge */}
       <BalanceNudgeBanner

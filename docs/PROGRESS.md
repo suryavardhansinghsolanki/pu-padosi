@@ -109,7 +109,11 @@
   - [x] Enforced `available_karma >= stake` in `assert_borrow_eligible()`, `request_listing_loan()`, `accept_request_offer()`, `confirm_handover_qr()`, and `lender_attest_pickup()`, holding stake via race-safe `hold_loan_stake()`
   - [x] Added `release_eligible_loan_stakes()` inside `run_overdue_and_reminder_sweep()` (`returned_at + 48h` clean auto-release), `forfeit_loan_stake()` (admin-confirmed borrower damage/loss only), and `reverse_forfeited_loan_stake_on_appeal()`
   - [x] Updated `ItemDetailPage` (pre-request stake tier & available Karma guard), `LoanDetailPage` (live stake status), `src/lib/karma.ts`, `karma.test.ts`, `ItemDetailPage.test.tsx`, `rls_isolation_test.sql`, and `borrow-cycle.spec.ts`
-- [ ] **Accountability Phase 6 – Trust Visibility, Sanction Ladder, Anti-Abuse & Money Safeguard**
+- [x] **Accountability Phase 6 – Trust Visibility, Sanction Ladder, Anti-Abuse & Money Safeguard (`0018_accountability_phase6_trust_safeguards.sql`)**
+  - [x] Added `listings.min_borrower_tier` (`New` / `Regular` / `Trusted`), `loans_distinct_parties` constraint, safe `public_trust_stats` view & `get_public_trust_stats()` RPC, and `<PublicReliabilityCard />` on `ItemDetailPage` & `ProfilePage`
+  - [x] Added Active Account Sanctions banner with appeal links on `ProfilePage`
+  - [x] Enforced same-pair positive Karma cap (`2 loans / 30 days`) in `handle_loan_returned_karma()`, fixed `confirm_handover_qr()` return path, and added server rate limits on `request_listing_loan()`, `open_loan_dispute()`, and `appeal_dispute_decision()`
+  - [x] Added Money Safeguard (`"Asked for money / payment"` report reason, `detectPaymentPattern()`, free-only `"Padosi is free. Never pay anyone. Report if asked."` banners), updated `TermsPage` & `PrivacyPage`, and appended `• Not an official Poornima University service` to `theme.brand.footerLine`
 - [ ] **Accountability Phase 7 – Full Security, Time-Based, Concurrency, Abuse & Playwright E2E Hardening**
 - [ ] **Phase 9 – Vercel Deploy, `pupadosi.com` DNS, Resend SPF/DKIM & Mobile Smoke Test**
 

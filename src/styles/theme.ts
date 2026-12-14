@@ -8,7 +8,7 @@ export const theme = {
     university: 'Poornima University',
     tagline: 'Share Resources, Build Community',
     footerLine:
-      'PU Padosi • Poornima University Student Community (@poornima.edu.in) • Free Campus Resource Sharing',
+      'PU Padosi • Poornima University Student Community (@poornima.edu.in) • Free Campus Resource Sharing • Not an official Poornima University service',
   },
   colors: {
     navy: {
