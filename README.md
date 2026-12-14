@@ -66,7 +66,7 @@ See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the data model and securi
 
 ## Project status
 
-The project tracker records Core Phases 0–8, Pre-Deploy Audit (`0014`), and Accountability Phases 1–4 (`0012`–`0016`) as implemented on branch `feature/accountability`, while `main` (`https://pu-padosi.vercel.app/`) is live on Vercel through Accountability Phase 3 + Pre-Deploy Audit (`0014`). Pending work covers applying migrations `0013`–`0016` in Supabase SQL Editor, completing Accountability Phases 5–7, and later executing the `.com` custom domain move. See [AI_HANDOFF.md](./AI_HANDOFF.md), [docs/PROGRESS.md](./docs/PROGRESS.md), and [docs/PRE_DEPLOY_AUDIT_HANDOFF.md](./docs/PRE_DEPLOY_AUDIT_HANDOFF.md) for the exact state and remaining queue.
+Core Phases 0–8, Pre-Deploy Security & Performance Audit (`0014`), and Accountability Phases 1–7 (`0012`–`0018`) are complete and merged into `main` (`https://pu-padosi.vercel.app/`). Pending operator steps are applying any unapplied live Supabase migrations (`0013`–`0018`) in SQL Editor, running `npm run verify:rls`, and linking the custom `.com` domain (`pupadosi.com`) once registered. See [AI_HANDOFF.md](./AI_HANDOFF.md), [docs/PROGRESS.md](./docs/PROGRESS.md), and [docs/PRE_DEPLOY_AUDIT_HANDOFF.md](./docs/PRE_DEPLOY_AUDIT_HANDOFF.md).
 
 ## Run locally
 
@@ -108,7 +108,7 @@ npm run dev
 
 ### Supabase setup
 
-For a **new** database, apply the SQL files in `supabase/migrations/` in numeric order (`0001`–`0014`), then run `supabase/seed/0001_campus_config.sql`. Review migration `0014` before applying it. For an existing project, check migration history and apply only the missing migrations; do not rerun the full sequence blindly.
+For a **new** database, apply the SQL files in `supabase/migrations/` in exact numeric order (`0001`–`0018`), then run `supabase/seed/0001_campus_config.sql`. For an existing project, apply only the missing migrations in numeric order (`0013` → `0014` → `0015` → `0016` → `0017` → `0018`); do not rerun earlier applied migrations.
 
 Configure Supabase Auth with the local URL `http://localhost:5173` and allow that origin in Redirect URLs. For student OTP delivery, configure a custom SMTP provider in Supabase Auth; the built-in sender is restricted and intended for development. Add the deployed HTTPS URLs to Site URL and Redirect URLs after deployment.
 
@@ -140,11 +140,21 @@ npm run test:e2e
 1. Import the GitHub repository into Vercel and select the approved release branch.
 2. Set the build command to `npm run build` and output directory to `dist`.
 3. Add these Vite variables in Vercel's Production environment: `VITE_APP_NAME`, `VITE_ALLOWED_EMAIL_DOMAIN`, `VITE_APP_URL` (`https://pupadosi.com`), `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY`.
-4. Add `pupadosi.com` and `www.pupadosi.com` to the Vercel project. Apply the DNS records Vercel provides at the domain registrar and wait for HTTPS to activate.
-5. In Supabase Auth, set the Site URL to `https://pupadosi.com` and allow `https://pupadosi.com/**` and `https://www.pupadosi.com/**` as Redirect URLs. Configure custom SMTP and complete any sender-domain verification records required by that provider.
-6. On a phone over HTTPS, smoke-test student OTP login, onboarding, item/photo upload, requests, loan chat, pickup and return QR scanning, and meetup check-in.
+4. Add `pupadosi.com` and `www.pupadosi.com` under Vercel **Settings → Domains**. Apply the exact DNS records Vercel shows at your domain registrar (typically `A` `@` → `76.76.21.21` and `CNAME` `www` → `cname.vercel-dns.com`, or the exact values displayed in your Vercel Domains panel) and wait for automatic HTTPS/TLS provisioning.
+5. In Supabase **Authentication → URL Configuration**, set **Site URL** to `https://pupadosi.com` and add `https://pupadosi.com/**`, `https://www.pupadosi.com/**`, and `https://pu-padosi.vercel.app/**` to **Redirect URLs**.
+6. In Resend (**Domains → Add Domain**), add `pupadosi.com`, publish the SPF (`TXT`) and DKIM (`TXT`/`CNAME`) records at your registrar, verify the domain, and update Supabase **Auth → SMTP Settings** to `noreply@pupadosi.com` (`smtp.resend.com`, port `465` or `587`, username `resend`, password = your Resend API key).
+7. On a real phone over HTTPS (`https://pupadosi.com`), run a full smoke test: student OTP login, onboarding, item/photo upload (compression), requests, loan chat, pickup/return camera QR scanning, meetup check-in, and dispute submission.
 
-The domain points to the web app; it does not host the database. Supabase continues to provide the app's Auth, Postgres, Realtime, and Storage services. Keep DNS and registrar access protected, and preserve existing mail records when changing DNS.
+The domain points to the web app; it does not host the database. Supabase continues to provide Auth, Postgres, Realtime, and Storage. Keep DNS and registrar access protected, and preserve existing mail records when changing DNS.
+
+## Backup, Export & University Handover
+
+- **Database & Evidence Backups (Free Tier):** Supabase Free Tier does not include automated Point-in-Time Recovery. Schedule weekly exports via `pg_dump` (using the Supabase connection string) or Supabase Dashboard **Table Editor → Export as CSV** for `profiles`, `listings`, `loans`, `karma_ledger`, `loan_events`, `loan_disputes`, `sanctions`, and `admin_audit_logs`. Note that Supabase Free projects pause after 7 days of zero traffic unless active.
+- **Handing Over to Poornima University / Next Maintainers:**
+  1. Transfer or add university maintainers to the **GitHub** repo, **Vercel** team/project, **Supabase** organization, and **Resend** account.
+  2. Update `zones`, `departments`, and `meetup_points` anytime via `/admin` → **Config** (no code deploy needed).
+  3. Rotate `private.app_secrets` (`qr_hmac_secret`), Supabase `service_role` key, Resend API key, and bootstrap admin passwords after handover.
+  4. Promote new faculty/student admins via `/admin` or `profiles.role = 'admin'` and remove departing maintainers.
 
 ## Project links
 
