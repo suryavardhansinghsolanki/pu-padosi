@@ -286,4 +286,34 @@ begin
   end if;
 end $$;
 
+-- 11. Migration 0019 checks: search_path locked & anon execute/view access revoked
+do $$
+declare
+  v_missing integer := 0;
+begin
+  select count(*)::integer into v_missing
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public'
+    and p.prokind = 'f'
+    and (
+      p.proconfig is null
+      or not exists (
+        select 1 from unnest(p.proconfig) cfg where cfg like 'search_path=%'
+      )
+    );
+
+  if v_missing > 0 then
+    raise exception 'FAIL: % public function(s) still lack explicit search_path', v_missing;
+  end if;
+
+  if has_table_privilege('anon', 'public.public_profiles', 'SELECT') then
+    raise exception 'FAIL: anon must NOT have SELECT privilege on public_profiles';
+  end if;
+
+  if has_table_privilege('anon', 'public.public_trust_stats', 'SELECT') then
+    raise exception 'FAIL: anon must NOT have SELECT privilege on public_trust_stats';
+  end if;
+end $$;
+
 rollback;

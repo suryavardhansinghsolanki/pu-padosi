@@ -48,10 +48,10 @@
 
 ## 3. Final Launch Checklist (For `https://pu-padosi.vercel.app/` & Future `.com` Domain Move)
 
-1. **Right Now (Vercel Staging `https://pu-padosi.vercel.app/`):**
-   - Run fixed [`supabase/migrations/0014_pre_deploy_security_perf_fixes.sql`](file:///d:/ADHVIT/Hackathon/Theme%20Like%20Poornima/supabase/migrations/0014_pre_deploy_security_perf_fixes.sql) in Supabase SQL Editor (now safe even if `0012`/`0013` functions/tables don't exist yet), or run in sequence `0013` -> `0014` -> `0015`.
+1. **Right Now (Fresh/Live Supabase + Vercel Staging `https://pu-padosi.vercel.app/`):**
+   - Run all migrations in exact numeric order (`0001` → `0019`, ending with [`0019_final_advisor_and_rls_hardening.sql`](file:///d:/ADHVIT/Hackathon/Theme%20Like%20Poornima/supabase/migrations/0019_final_advisor_and_rls_hardening.sql)) + [`supabase/seed/0001_campus_config.sql`](file:///d:/ADHVIT/Hackathon/Theme%20Like%20Poornima/supabase/seed/0001_campus_config.sql) in Supabase SQL Editor.
    - In Supabase Dashboard -> **Authentication -> URL Configuration**: add `https://pu-padosi.vercel.app` as Site URL and `https://pu-padosi.vercel.app/**` in Redirect URLs so staging OTP/session links work cleanly.
-   - Re-run `npm run verify:rls` and refresh Supabase **Security Advisor** & **Performance Advisor**.
+   - Run `npm run verify:rls` and refresh Supabase **Security Advisor** & **Performance Advisor**.
 2. **Future Checklist When Switching to Custom `.com` Domain (`pupadosi.com` or Other):**
    - Point DNS (`A` / `CNAME` records shown by Vercel) for root `.com` & `www.` to Vercel.
    - Update `VITE_APP_URL` in Vercel Environment Variables to `https://<your-domain>` and trigger redeploy.

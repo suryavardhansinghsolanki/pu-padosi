@@ -97,7 +97,8 @@
 | `0015_accountability_phase3_return_overdue.sql` | `loan_extensions`, `run_overdue_and_reminder_sweep()` (`due-24h`/`due`/`+1d`/`+3d`/`+7d` + `pg_cron`), auto `borrow_lock`, `send_loan_nudge()`, `request_loan_extension()`, `respond_loan_extension()`, `assert_borrow_eligible()` | Done (`ae92b7b` on `main` & `feature/accountability`; **Apply in Supabase SQL Editor**) |
 | `0016_accountability_phase4_disputes.sql` | `loan_disputes`, `listings.is_frozen_dispute`, `loans.is_item_permanently_lost`, `dispute-evidence` bucket, `open_loan_dispute()`, `respond_to_loan_dispute()`, `admin_decide_dispute()`, `appeal_dispute_decision()`, `admin_decide_appeal()` (different admin), `admin_get_dispute_chat()`, `admin_get_user_dispute_stats()`, `purge_expired_dispute_evidence()` | Done (`abb15b7` on `feature/accountability` ONLY; **Apply in Supabase SQL Editor**) |
 | `0017_accountability_phase5_karma_stakes.sql` | `loans.stake_karma` / `stake_status`, `compute_required_stake_karma()`, `hold_loan_stake()`, `release_loan_stake()`, `forfeit_loan_stake()`, `reverse_forfeited_loan_stake_on_appeal()`, `release_eligible_loan_stakes()` (`returned_at + 48h` sweep) | Done on `feature/accountability` ONLY; **Apply in Supabase SQL Editor** |
-| `0018_accountability_phase6_trust_safeguards.sql` | `listings.min_borrower_tier`, `loans_distinct_parties`, `public_trust_stats` / `get_public_trust_stats()`, same-pair `2/30d` Karma cap, request/dispute/appeal rate limits, `confirm_handover_qr()` return fix | Done on `feature/accountability` ONLY; **Apply in Supabase SQL Editor** |
+| `0018_accountability_phase6_trust_safeguards.sql` | `listings.min_borrower_tier`, `loans_distinct_parties`, `public_trust_stats` / `get_public_trust_stats()`, same-pair `2/30d` Karma cap, request/dispute/appeal rate limits, `confirm_handover_qr()` return fix | Done (`main` & `feature/accountability`; **Apply in Supabase SQL Editor**) |
+| `0019_final_advisor_and_rls_hardening.sql` | Dynamic `search_path = public` lock across all `public` functions, `PUBLIC`/`anon` execute & view revoke preserving `authenticated` RLS/RPC access, `security_invoker = true` verification, Phase 4–6 indexes | Done (Run last in **`0001`–`0019`**) |
 
 > **Also in `supabase/`:** `supabase/seed/0001_campus_config.sql` (zones, departments, meetup points seed) and `supabase/tests/rls_isolation_test.sql` (SQL RLS test suite).
 
@@ -135,7 +136,7 @@
 ## 4. Exact Pending Work Queue (Execute in Sequence)
 
 ### Step A — Live Supabase Catch-Up & Verify E2E (User + AI Check)
-1. **Live Supabase SQL Editor:** Confirm/apply `0013` -> `0014` -> `0015` -> `0016` -> `0017` -> `0018` in exact numeric order on live Supabase, then update Supabase **Authentication -> URL Configuration** with `https://pu-padosi.vercel.app` & `https://pu-padosi.vercel.app/**`.
+1. **Live Supabase SQL Editor:** Apply all migrations in exact numeric order (`0001` → `0019`, ending with `0019_final_advisor_and_rls_hardening.sql`) + `supabase/seed/0001_campus_config.sql`, then update Supabase **Authentication -> URL Configuration** with `https://pu-padosi.vercel.app` & `https://pu-padosi.vercel.app/**`.
 2. Re-run `npm run verify:rls` (expects all checks passing once `0014` is applied on live Supabase) and check **Supabase Security Advisor & Performance Advisor**.
 
 ### Step B — Accountability Phase 5 (COMPLETED)

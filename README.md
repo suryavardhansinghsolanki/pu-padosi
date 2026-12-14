@@ -66,7 +66,7 @@ See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the data model and securi
 
 ## Project status
 
-Core Phases 0–8, Pre-Deploy Security & Performance Audit (`0014`), and Accountability Phases 1–7 (`0012`–`0018`) are complete and merged into `main` (`https://pu-padosi.vercel.app/`). Pending operator steps are applying any unapplied live Supabase migrations (`0013`–`0018`) in SQL Editor, running `npm run verify:rls`, and linking the custom `.com` domain (`pupadosi.com`) once registered. See [AI_HANDOFF.md](./AI_HANDOFF.md), [docs/PROGRESS.md](./docs/PROGRESS.md), and [docs/PRE_DEPLOY_AUDIT_HANDOFF.md](./docs/PRE_DEPLOY_AUDIT_HANDOFF.md).
+Core Phases 0–8, Pre-Deploy Security & Performance Audit (`0014`, `0019`), and Accountability Phases 1–7 (`0012`–`0018`) are complete and merged into `main` (`https://pu-padosi.vercel.app/`). Pending operator steps are applying any unapplied Supabase migrations in order (`0001`–`0019` on a fresh database, or missing files in numeric order + `supabase/seed/0001_campus_config.sql`), running `npm run verify:rls`, and linking the custom `.com` domain (`pupadosi.com`) once registered. See [AI_HANDOFF.md](./AI_HANDOFF.md), [docs/PROGRESS.md](./docs/PROGRESS.md), and [docs/PRE_DEPLOY_AUDIT_HANDOFF.md](./docs/PRE_DEPLOY_AUDIT_HANDOFF.md).
 
 ## Run locally
 
@@ -108,7 +108,7 @@ npm run dev
 
 ### Supabase setup
 
-For a **new** database, apply the SQL files in `supabase/migrations/` in exact numeric order (`0001`–`0018`), then run `supabase/seed/0001_campus_config.sql`. For an existing project, apply only the missing migrations in numeric order (`0013` → `0014` → `0015` → `0016` → `0017` → `0018`); do not rerun earlier applied migrations.
+For a **new** database, apply the SQL files in `supabase/migrations/` in exact numeric order (`0001`–`0019`), then run `supabase/seed/0001_campus_config.sql`. For an existing project, apply only the missing migrations in numeric order (`0013` → `0014` → `0015` → `0016` → `0017` → `0018` → `0019`); do not rerun earlier applied migrations unless starting cleanly on a fresh database.
 
 Configure Supabase Auth with the local URL `http://localhost:5173` and allow that origin in Redirect URLs. For student OTP delivery, configure a custom SMTP provider in Supabase Auth; the built-in sender is restricted and intended for development. Add the deployed HTTPS URLs to Site URL and Redirect URLs after deployment.
 

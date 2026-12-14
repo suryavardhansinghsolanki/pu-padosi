@@ -115,9 +115,10 @@
   - [x] Enforced same-pair positive Karma cap (`2 loans / 30 days`) in `handle_loan_returned_karma()`, fixed `confirm_handover_qr()` return path, and added server rate limits on `request_listing_loan()`, `open_loan_dispute()`, and `appeal_dispute_decision()`
   - [x] Added Money Safeguard (`"Asked for money / payment"` report reason, `detectPaymentPattern()`, free-only `"Padosi is free. Never pay anyone. Report if asked."` banners), updated `TermsPage` & `PrivacyPage`, and appended `• Not an official Poornima University service` to `theme.brand.footerLine`
 - [x] **Accountability Phase 7 – Full Security, Time-Based, Concurrency, Abuse & Playwright E2E Hardening**
-  - [x] Expanded `scripts/verify-rls.mjs` (Section 10) & `supabase/tests/rls_isolation_test.sql` (Sections 1–10) covering `sanctions`, `loan_disputes`, `loan_extensions`, `admin_audit_logs`, `get_public_trust_stats()`, and non-admin RPC blocks
-  - [x] Synced `docs/ARCHITECTURE.md` & `docs/TOOLS_USED.md` across `0001`–`0018`
-  - [x] Verified `eslint .`, `tsc --noEmit`, `vitest run` (29/29 files, 88/88 tests), `vite build` (73 precache entries), `security:audit` (88 source / 68 bundle files), and 14/14 Playwright desktop + mobile mocked E2E runs
+  - [x] Expanded `scripts/verify-rls.mjs` (Section 10) & `supabase/tests/rls_isolation_test.sql` (Sections 1–11) covering `sanctions`, `loan_disputes`, `loan_extensions`, `admin_audit_logs`, `get_public_trust_stats()`, `anon` privilege revocations, and `0019` search_path checks
+  - [x] Added final additive hardening migration [`0019_final_advisor_and_rls_hardening.sql`](../supabase/migrations/0019_final_advisor_and_rls_hardening.sql) (`search_path = public` lock across all `public` functions, `PUBLIC`/`anon` execute & view revoke preserving `authenticated` RLS/RPC access, and Phase 4–6 indexes)
+  - [x] Synced `docs/ARCHITECTURE.md` & `docs/TOOLS_USED.md` across `0001`–`0019`
+  - [x] Verified `eslint .`, `tsc --noEmit`, `vitest run` (29/29 files, 88/88 tests), `vite build` (73 precache entries), `security:audit` (88 source / 68 bundle files), `security:secrets` (154+ files), and Playwright desktop + mobile E2E runs
   - [x] Merged `feature/accountability` into `main` cleanly (`Step D` complete; `Step E / Phase 9` custom `.com` domain launch pending user domain purchase)
 - [ ] **Phase 9 – Vercel Deploy, `pupadosi.com` DNS, Resend SPF/DKIM & Mobile Smoke Test**
 

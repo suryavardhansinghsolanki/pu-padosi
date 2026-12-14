@@ -75,11 +75,12 @@ async function main() {
       assert.ok(badRes.error, `Bypass email "${badEmail}" MUST be rejected by Auth trigger`);
     }
 
-    // Verify anon client cannot read any protected table or public_profiles
+    // Verify anon client cannot read protected tables/views or invoke private RPCs
     const anonClient = createClient(url, anonKey);
     for (const tableName of [
       'profiles',
       'public_profiles',
+      'public_trust_stats',
       'listings',
       'loans',
       'loan_messages',
@@ -87,11 +88,20 @@ async function main() {
       'wishlists',
       'reports',
     ]) {
-      const anonRes = await anonClient.from(tableName).select('id').limit(1);
+      const anonRes = await anonClient.from(tableName).select('*').limit(1);
       assert.ok(
         anonRes.error || (anonRes.data?.length ?? 0) === 0,
         `Anon must NOT read rows from ${tableName}`,
       );
+    }
+
+    for (const rpcCheck of [
+      ['get_public_trust_stats', { p_user_ids: [] }],
+      ['can_borrow', {}],
+      ['admin_list_profiles', {}],
+    ]) {
+      const rpcRes = await anonClient.rpc(rpcCheck[0], rpcCheck[1]);
+      assert.ok(rpcRes.error, `Anon must NOT execute RPC ${rpcCheck[0]}`);
     }
 
     // Create User A & User B
