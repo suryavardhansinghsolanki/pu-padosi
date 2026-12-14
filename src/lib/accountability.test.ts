@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { formatPolicyValueDisplay, parsePolicyDraftValue } from './accountability';
+import {
+  formatPolicyValueDisplay,
+  meetsBorrowerTier,
+  parsePolicyDraftValue,
+} from './accountability';
 import type { PolicyConfigItem } from '../types/database';
 
 describe('formatPolicyValueDisplay & parsePolicyDraftValue', () => {
@@ -37,5 +41,13 @@ describe('formatPolicyValueDisplay & parsePolicyDraftValue', () => {
       before_due: [-24, 0],
     });
     expect(() => parsePolicyDraftValue(jsonItem, '[1,2]')).toThrow(/JSON object/i);
+  });
+
+  it('evaluates borrower trust tier hierarchy accurately', () => {
+    expect(meetsBorrowerTier('New', 'New')).toBe(true);
+    expect(meetsBorrowerTier('New', 'Regular')).toBe(false);
+    expect(meetsBorrowerTier('Regular', 'Regular')).toBe(true);
+    expect(meetsBorrowerTier('Regular', 'Trusted')).toBe(false);
+    expect(meetsBorrowerTier('Trusted', 'Trusted')).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 # PU Padosi — System Architecture, Data Model & Security Model
 
-> Updated after Pre-Deploy Security & Performance Audit (`0001`–`0014`, branch `audit/pre-deploy`).
+> Updated through Accountability Layer Phases 1–7 (`0001`–`0018`, ready for `main` merge).
 
 ---
 
@@ -38,7 +38,7 @@ The app has no separate application server. The browser uses the public Supabase
 
 ---
 
-## 2. Core Data Model (Implemented across Migrations `0001`–`0014`)
+## 2. Core Data Model (Implemented across Migrations `0001`–`0018`)
 
 ```mermaid
 erDiagram

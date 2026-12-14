@@ -1,15 +1,34 @@
 import { z } from 'zod';
 import { requireSupabase, supabase } from './supabase';
-import type { ReportTargetType } from '../types/database';
+import type { ListingMode, ReportTargetType } from '../types/database';
 
 export const REPORT_REASONS = [
   'Prohibited item',
+  'Asked for money / payment',
   'No-show / ghosting',
   'Item damaged or missing',
   'Harassment or inappropriate behavior',
   'Spam or fake listing',
   'Other',
 ] as const;
+
+const PAYMENT_PATTERN_REGEX =
+  /(?:₹|\b(?:upi|gpay|google\s*pay|paytm|phonepe|send\s*money|advance\s*payment|security\s*deposit)\b|[a-z0-9._-]+@(?:upi|okaxis|okicici|oksbi|okhdfcbank|ybl|ibl|axl|paytm)\b)/i;
+
+/**
+ * Gentle non-blocking detector for payment terms in free listings and free/Ask-First loan chats.
+ */
+export function detectPaymentPattern(text: string): boolean {
+  if (!text) return false;
+  return PAYMENT_PATTERN_REGEX.test(text);
+}
+
+/**
+ * Money safeguard banners apply strictly to free sharing modes and Ask-First loans (without paid rent/sell).
+ */
+export function isFreeSharingMode(mode?: ListingMode | null): boolean {
+  return mode == null || mode === 'give_free' || mode === 'lend_free';
+}
 
 export const submitReportSchema = z.object({
   reason: z.string().trim().min(3, 'Select or enter a reason.').max(120),

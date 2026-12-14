@@ -87,6 +87,17 @@ export interface PublicProfile {
   karma_balance: number;
 }
 
+export type TrustTier = 'New' | 'Regular' | 'Trusted';
+
+export interface PublicTrustStats {
+  user_id: string;
+  completed_loans: number;
+  on_time_returns: number;
+  on_time_pct: number;
+  current_streak: number;
+  trust_tier: TrustTier;
+}
+
 export interface Listing {
   id: string;
   owner_id: string;
@@ -104,6 +115,7 @@ export interface Listing {
   max_duration_hours: number | null;
   is_available: boolean;
   is_frozen_dispute?: boolean;
+  min_borrower_tier?: TrustTier;
   is_hidden: boolean;
   deleted_at: string | null;
   created_at: string;
@@ -169,6 +181,8 @@ export const LOAN_STATUSES = [
 export type LoanStatus = (typeof LOAN_STATUSES)[number];
 export type HandoverPhase = 'pickup' | 'return';
 
+export type StakeStatus = 'none' | 'held' | 'released' | 'forfeited';
+
 export interface Loan {
   id: string;
   listing_id: string | null;
@@ -177,6 +191,9 @@ export interface Loan {
   borrower_id: string;
   item_title: string;
   estimated_value_inr: number | null;
+  stake_karma?: number;
+  stake_status?: StakeStatus;
+  stake_settled_at?: string | null;
   accessories_snapshot?: string[];
   meetup_point_id: string | null;
   borrower_note: string;

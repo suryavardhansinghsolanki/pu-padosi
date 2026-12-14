@@ -15,11 +15,18 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
+import { PublicReliabilityCard } from '../components/PublicReliabilityCard';
 import { ReportBlockModal } from '../components/ReportBlockModal';
 import { useAuth } from '../contexts/useAuth';
-import { fetchMyBorrowEligibility } from '../lib/accountability';
+import {
+  fetchMyBorrowEligibility,
+  fetchPublicTrustStats,
+  meetsBorrowerTier,
+} from '../lib/accountability';
 import { resolveAvatarUrl } from '../lib/avatars';
 import { fetchCampusConfig } from '../lib/campusConfig';
+import { computeRequiredStakeKarma } from '../lib/karma';
+import { isFreeSharingMode } from '../lib/safety';
 import {
   fetchListingById,
   fetchMyWishlistIds,
@@ -37,6 +44,7 @@ import type {
   Department,
   ListingWithOwner,
   MeetupPoint,
+  PublicTrustStats,
   Zone,
 } from '../types/database';
 
@@ -57,6 +65,8 @@ export function ItemDetailPage() {
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [ownerAvatarUrl, setOwnerAvatarUrl] = useState<string | null>(null);
   const [eligibility, setEligibility] = useState<BorrowEligibility | null>(null);
+  const [ownerTrustStats, setOwnerTrustStats] = useState<PublicTrustStats | null>(null);
+  const [myTrustStats, setMyTrustStats] = useState<PublicTrustStats | null>(null);
   const [wishlisted, setWishlisted] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -77,6 +87,15 @@ export function ItemDetailPage() {
         if (!active) return;
         setListing(item);
         setEligibility(borrowStatus);
+        if (item && user) {
+          fetchPublicTrustStats([item.owner_id, user.id])
+            .then((statsMap) => {
+              if (!active) return;
+              setOwnerTrustStats(statsMap[item.owner_id] ?? null);
+              setMyTrustStats(statsMap[user.id] ?? null);
+            })
+            .catch(() => {});
+        }
         if (item?.owner?.avatar_path) {
           resolveAvatarUrl(item.owner.avatar_path)
             .then((url) => {
@@ -126,8 +145,18 @@ export function ItemDetailPage() {
       eligibility.max_allowed_value_inr != null &&
       listing.estimated_value_inr > eligibility.max_allowed_value_inr,
   );
+  const stakeInfo = computeRequiredStakeKarma(listing?.estimated_value_inr);
+  const insufficientStakeKarma = Boolean(
+    eligibility && stakeInfo.stakeKarma > 0 && eligibility.available_karma < stakeInfo.stakeKarma,
+  );
+  const tierRestricted = Boolean(
+    listing?.min_borrower_tier &&
+      listing.min_borrower_tier !== 'New' &&
+      !meetsBorrowerTier(myTrustStats?.trust_tier ?? 'New', listing.min_borrower_tier),
+  );
   const borrowBlockedByEligibility = Boolean(
-    eligibility && (!eligibility.allowed || newUserValueBlocked),
+    (eligibility && (!eligibility.allowed || newUserValueBlocked || insufficientStakeKarma)) ||
+      tierRestricted,
   );
   const ownerZone = listing?.owner?.zone_id ? zonesById.get(listing.owner.zone_id)?.name : null;
   const ownerDept = listing?.owner?.department_id
@@ -381,6 +410,10 @@ export function ItemDetailPage() {
                 <MapPin className="h-3.5 w-3.5 text-pu-navy" />
                 Zone: <strong>{ownerZone ?? 'PU Campus'}</strong>
               </p>
+
+              <div className="mt-3">
+                <PublicReliabilityCard stats={ownerTrustStats} title="Owner Reliability Record" />
+              </div>
             </section>
 
             {/* Actions */}
@@ -485,6 +518,27 @@ export function ItemDetailPage() {
                         </div>
                       )}
 
+                      {isFreeSharingMode(listing.listing_mode) && (
+                        <div className="rounded-xl border border-blue-200 bg-pu-navy-soft px-3 py-2 text-[11px] font-semibold text-pu-navy">
+                          Padosi is free. Never pay anyone. Report if asked.
+                        </div>
+                      )}
+
+                      {tierRestricted && listing.min_borrower_tier && (
+                        <div
+                          role="status"
+                          className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"
+                        >
+                          <p className="font-extrabold">
+                            Requires {listing.min_borrower_tier} Trust Tier
+                          </p>
+                          <p className="mt-0.5 text-[11px]">
+                            Owner prefers {listing.min_borrower_tier}+ members (your tier:{' '}
+                            <strong>{myTrustStats?.trust_tier ?? 'New'}</strong>).
+                          </p>
+                        </div>
+                      )}
+
                       <p className="text-xs font-bold text-slate-900">
                         {listing.listing_mode === 'sell'
                           ? `Request to Buy (₹${listing.price_inr ?? 0})`
@@ -541,6 +595,36 @@ export function ItemDetailPage() {
                           onChange={(e) => setBorrowNote(e.target.value)}
                           className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-pu-navy focus:outline-none"
                         />
+                      </div>
+
+                      <div
+                        className={`rounded-xl border p-3 text-xs ${
+                          insufficientStakeKarma
+                            ? 'border-red-200 bg-red-50 text-red-900'
+                            : 'border-amber-200 bg-pu-gold-soft/40 text-slate-800'
+                        }`}
+                      >
+                        <p className="flex items-center justify-between gap-2 font-bold">
+                          <span>Karma Stake ({stakeInfo.tierLabel} Tier)</span>
+                          <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-extrabold text-pu-navy">
+                            {stakeInfo.stakeKarma} Karma
+                          </span>
+                        </p>
+                        <p className="mt-1 text-[11px] leading-relaxed">
+                          Held only at pickup and auto-released 48h after a clean return (not money).
+                          {eligibility && (
+                            <>
+                              {' '}
+                              Your available Karma: <strong>{eligibility.available_karma}</strong>.
+                            </>
+                          )}
+                        </p>
+                        {insufficientStakeKarma && (
+                          <p className="mt-1 font-semibold text-red-800">
+                            Need {stakeInfo.stakeKarma - (eligibility?.available_karma ?? 0)} more available
+                            Karma to request this item.
+                          </p>
+                        )}
                       </div>
 
                       <button

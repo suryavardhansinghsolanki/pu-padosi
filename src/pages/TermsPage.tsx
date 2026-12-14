@@ -43,10 +43,15 @@ export function TermsPage() {
             </div>
 
             <div>
-              <h2 className="text-sm font-bold text-pu-navy">2. Free Non-Monetary Sharing</h2>
+              <h2 className="text-sm font-bold text-pu-navy">
+                2. Free Sharing vs. Optional Paid Rent / Sale &amp; Non-Monetary Karma
+              </h2>
               <p className="mt-1">
-                All loans on PU Padosi are 100% free. Charging rent, deposits, or late fees is
-                prohibited. Karma Credits are non-monetary community trust points only.
+                Free Lend, Give Free, and Ask-First loans are 100% free — never ask for or pay
+                money, UPI, or deposits on free loans (report immediately if asked). Owners may
+                optionally list items under Paid Rent or Sell modes as clearly labelled on the
+                listing. Karma Credits and temporary Karma Stakes are non-monetary community trust
+                points only, not cash or currency.
               </p>
             </div>
 
@@ -60,14 +65,27 @@ export function TermsPage() {
 
             <div>
               <h2 className="text-sm font-bold text-pu-navy">
-                4. Public Meetups, QR Handover &amp; Disputes
+                4. Own Risk, Reference Value &amp; No Insurance / Recovery
+              </h2>
+              <p className="mt-1">
+                Lending and borrowing happen at your own risk. Any listed &ldquo;Reference
+                Value&rdquo; is context only — it is <strong>not</strong> compensation, a security
+                deposit, or insurance. PU Padosi does not provide insurance and cannot physically
+                recover items or money.
+              </p>
+            </div>
+
+            <div>
+              <h2 className="text-sm font-bold text-pu-navy">
+                5. Public Meetups, QR Handover, Disputes &amp; Appeals
               </h2>
               <p className="mt-1">
                 Always exchange items at public campus meetup points (Main Gate Hub, Central
                 Library, Academic Block Reception, Hostel Reception, Food Court/Canteen). Both
-                parties must complete the 2-minute QR scan and condition photos at pickup and
-                return. Campus admins review safety reports and disputes and may deduct Karma
-                (-15) or suspend accounts for violations.
+                parties complete the 2-minute QR scan (or lender-attested fallback with 24h
+                borrower review) and condition photos. Disputes opened within 48 hours of return
+                freeze the listing while campus admins review shared evidence; each decision can be
+                appealed once to a different admin.
               </p>
             </div>
           </div>

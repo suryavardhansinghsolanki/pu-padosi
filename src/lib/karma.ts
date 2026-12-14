@@ -76,6 +76,36 @@ export function resolveKarmaBreakdown(
   return { availableKarma, heldKarma, totalKarma };
 }
 
+export interface StakePolicyConfig {
+  lowMaxInr?: number;
+  medMaxInr?: number;
+  lowStake?: number;
+  medStake?: number;
+  highStake?: number;
+}
+
+/**
+ * Mirrors server `compute_required_stake_karma()` defaults (`Low 5`, `Medium 15`, `High 30`).
+ */
+export function computeRequiredStakeKarma(
+  estimatedValueInr: number | null | undefined,
+  policy: StakePolicyConfig = {},
+): { tierLabel: 'Low' | 'Medium' | 'High'; stakeKarma: number } {
+  const lowMax = policy.lowMaxInr ?? 500;
+  const medMax = policy.medMaxInr ?? 3000;
+  const lowStake = Math.max(0, policy.lowStake ?? 5);
+  const medStake = Math.max(0, policy.medStake ?? 15);
+  const highStake = Math.max(0, policy.highStake ?? 30);
+
+  if (estimatedValueInr == null || estimatedValueInr <= lowMax) {
+    return { tierLabel: 'Low', stakeKarma: lowStake };
+  }
+  if (estimatedValueInr <= medMax) {
+    return { tierLabel: 'Medium', stakeKarma: medStake };
+  }
+  return { tierLabel: 'High', stakeKarma: highStake };
+}
+
 const REASON_LABELS: Record<string, string> = {
   starter_bonus: 'Welcome Bonus',
   listing_bonus: 'Item Listed',
@@ -90,6 +120,8 @@ const REASON_LABELS: Record<string, string> = {
   stake_release: 'Loan Karma Stake Released',
   stake_forfeit: 'Damage / Loss Stake Forfeited',
   stake_forfeit_award: 'Compensation From Forfeited Stake',
+  stake_forfeit_reversed: 'Forfeited Stake Restored on Appeal',
+  stake_forfeit_award_reversed: 'Stake Award Reversed on Appeal',
 };
 
 /**

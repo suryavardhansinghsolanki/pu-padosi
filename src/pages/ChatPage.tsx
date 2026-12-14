@@ -11,6 +11,7 @@ import {
   subscribeToLoanMessages,
 } from '../lib/chat';
 import { fetchMyLoans } from '../lib/loans';
+import { detectPaymentPattern } from '../lib/safety';
 import type { LoanMessage, LoanWithParties } from '../types/database';
 
 export function ChatPage() {
@@ -188,9 +189,20 @@ export function ChatPage() {
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-pu-navy" />
                 <span>
                   Privacy guard active: phone numbers and email addresses typed here are
-                  automatically masked. Meet at public campus spots.
+                  automatically masked. Meet at public campus spots. For free/Ask-First loans:
+                  Padosi is free. Never pay anyone. Report if asked.
                 </span>
               </div>
+
+              {detectPaymentPattern(draft) && (
+                <div
+                  role="status"
+                  className="mx-5 mt-3 rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-[11px] text-amber-950"
+                >
+                  Reminder: On free loans and Ask-First requests, never ask for or send money
+                  (₹/UPI/GPay/Paytm). Report any payment request via the loan&apos;s Report button.
+                </div>
+              )}
 
               {error && (
                 <div role="alert" className="mx-5 mt-3 rounded-xl bg-red-50 p-2.5 text-xs text-red-700">

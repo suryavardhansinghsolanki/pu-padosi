@@ -1,19 +1,31 @@
-import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type InputHTMLAttributes,
+} from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertOctagon,
   CalendarClock,
   Camera,
   CheckCircle2,
+  FileImage,
+  FolderOpen,
   IndianRupee,
   Trash2,
   UploadCloud,
+  X,
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { useAuth } from '../contexts/useAuth';
 import {
   compressListingPhoto,
   formatFileSizeKb,
+  isSupportedImageFile,
   MAX_LISTING_PHOTOS,
 } from '../lib/imageCompression';
 import {
@@ -21,6 +33,7 @@ import {
   createListingSchema,
   DURATION_PRESETS,
 } from '../lib/listings';
+import { detectPaymentPattern, isFreeSharingMode } from '../lib/safety';
 import { findProhibitedItemMatch, PROHIBITED_ITEM_RULES } from '../lib/prohibitedItems';
 import { toDateTimeLocalValue } from '../lib/requests';
 import {
@@ -29,6 +42,7 @@ import {
   type ListingCategory,
   type ListingCondition,
   type ListingMode,
+  type TrustTier,
 } from '../types/database';
 
 interface SelectedPhoto {
@@ -62,7 +76,19 @@ export function AddItemPage() {
   );
 
   const [description, setDescription] = useState('');
+  const [minBorrowerTier, setMinBorrowerTier] = useState<TrustTier>('New');
   const [photos, setPhotos] = useState<SelectedPhoto[]>([]);
+
+  const [photoSourceOpen, setPhotoSourceOpen] = useState(false);
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraReady, setCameraReady] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
   const [compressing, setCompressing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -74,6 +100,54 @@ export function AddItemPage() {
       photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
     };
   }, [photos]);
+
+  useEffect(() => {
+    if (!cameraModalOpen) {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+      }
+      setCameraReady(false);
+      return;
+    }
+
+    let cancelled = false;
+    setCameraError(null);
+    setCameraReady(false);
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setCameraError('Live camera preview is unavailable here. Use "Native Camera" or File/Folder.');
+      return;
+    }
+
+    navigator.mediaDevices
+      .getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+      .then((stream) => {
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          void videoRef.current.play().catch(() => {});
+        }
+        setCameraReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCameraError('Camera permission denied or no camera detected. Use "Native Camera" or File/Folder.');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+      }
+    };
+  }, [cameraModalOpen]);
 
   const prohibitedMatch = useMemo(
     () => findProhibitedItemMatch(title, description),
@@ -93,11 +167,19 @@ export function AddItemPage() {
   const showPriceInput =
     shareOption === 'sell' || (shareOption === 'lend' && lendPricing === 'paid');
 
-  async function handleFileSelect(e: ChangeEvent<HTMLInputElement>) {
+  async function processPhotoFiles(rawFiles: File[], options: { fromFolder?: boolean } = {}) {
     setError(null);
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = '';
-    if (files.length === 0) return;
+    setPhotoSourceOpen(false);
+    const candidates = options.fromFolder
+      ? rawFiles.filter((file) => isSupportedImageFile(file))
+      : rawFiles;
+
+    if (candidates.length === 0) {
+      if (options.fromFolder) {
+        setError('No JPG, PNG, or WebP images found in the selected folder.');
+      }
+      return;
+    }
 
     const remainingSlots = MAX_LISTING_PHOTOS - photos.length;
     if (remainingSlots <= 0) {
@@ -108,7 +190,7 @@ export function AddItemPage() {
     setCompressing(true);
     try {
       const additions: SelectedPhoto[] = [];
-      for (const rawFile of files.slice(0, remainingSlots)) {
+      for (const rawFile of candidates.slice(0, remainingSlots)) {
         const compressed = await compressListingPhoto(rawFile);
         additions.push({
           file: compressed,
@@ -122,6 +204,41 @@ export function AddItemPage() {
     } finally {
       setCompressing(false);
     }
+  }
+
+  async function handleFileSelect(e: ChangeEvent<HTMLInputElement>, fromFolder = false) {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    await processPhotoFiles(files, { fromFolder });
+  }
+
+  async function handleCaptureFromCamera() {
+    const video = videoRef.current;
+    if (!video || !cameraReady) return;
+    const width = video.videoWidth || 1280;
+    const height = video.videoHeight || 720;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.drawImage(video, 0, 0, width, height);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', 0.9),
+    );
+    if (!blob) {
+      setCameraError('Could not capture photo. Try again or use Native Camera.');
+      return;
+    }
+
+    const capturedFile = new File([blob], `camera-${Date.now()}.jpg`, {
+      type: 'image/jpeg',
+      lastModified: Date.now(),
+    });
+    setCameraModalOpen(false);
+    await processPhotoFiles([capturedFile]);
   }
 
   function removePhoto(index: number) {
@@ -194,6 +311,7 @@ export function AddItemPage() {
       maxDurationHours: isLifetimeMode ? null : maxDurationHours,
       availableUntil: !isLifetimeMode && durationType === 'custom_date' ? availableUntil : null,
       description,
+      minBorrowerTier,
     });
 
     if (!parsed.success) {
@@ -310,27 +428,173 @@ export function AddItemPage() {
               ))}
 
               {photos.length < MAX_LISTING_PHOTOS && (
-                <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-slate-300 bg-pu-surface p-3 text-center text-xs text-slate-600 transition hover:border-pu-navy hover:text-pu-navy">
-                  {compressing ? (
-                    <span>Compressing...</span>
-                  ) : (
-                    <>
-                      <Camera className="h-5 w-5 text-pu-navy" />
-                      <span className="font-semibold">Upload Photo</span>
-                      <span className="text-[10px] text-slate-400">JPG, PNG, WebP</span>
-                    </>
-                  )}
+                <div className="relative">
+                  <button
+                    type="button"
+                    disabled={compressing}
+                    onClick={() => setPhotoSourceOpen((prev) => !prev)}
+                    aria-expanded={photoSourceOpen}
+                    aria-haspopup="menu"
+                    className="flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-slate-300 bg-pu-surface p-3 text-center text-xs text-slate-600 transition hover:border-pu-navy hover:text-pu-navy disabled:opacity-50"
+                  >
+                    {compressing ? (
+                      <span>Compressing...</span>
+                    ) : (
+                      <>
+                        <Camera className="h-5 w-5 text-pu-navy" />
+                        <span className="font-semibold">Add Photo</span>
+                        <span className="text-[10px] text-slate-400">
+                          Camera • File • Folder
+                        </span>
+                      </>
+                    )}
+                  </button>
+
+                  {/* Hidden inputs for Camera (mobile native fallback), File, and Folder */}
                   <input
+                    ref={cameraInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    capture="environment"
+                    disabled={compressing}
+                    onChange={(e) => {
+                      setCameraModalOpen(false);
+                      void handleFileSelect(e);
+                    }}
+                    className="hidden"
+                    data-testid="photo-camera-input"
+                  />
+                  <input
+                    ref={fileInputRef}
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
                     multiple
                     disabled={compressing}
                     onChange={(e) => void handleFileSelect(e)}
                     className="hidden"
+                    data-testid="photo-file-input"
                   />
-                </label>
+                  <input
+                    ref={folderInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    disabled={compressing}
+                    onChange={(e) => void handleFileSelect(e, true)}
+                    className="hidden"
+                    data-testid="photo-folder-input"
+                    {...({ webkitdirectory: '' } as InputHTMLAttributes<HTMLInputElement>)}
+                  />
+                </div>
               )}
             </div>
+
+            {photoSourceOpen && photos.length < MAX_LISTING_PHOTOS && (
+              <div
+                role="menu"
+                aria-label="Choose photo source"
+                className="mt-2.5 grid grid-cols-3 gap-2 rounded-xl border border-pu-navy/20 bg-pu-surface p-2 shadow-sm"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setPhotoSourceOpen(false);
+                    setCameraModalOpen(true);
+                  }}
+                  className="flex flex-col items-center justify-center gap-1 rounded-lg bg-white px-2 py-2.5 text-xs font-semibold text-pu-navy shadow-sm transition hover:bg-pu-navy hover:text-white"
+                >
+                  <Camera className="h-4 w-4" />
+                  <span>Camera</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setPhotoSourceOpen(false);
+                    fileInputRef.current?.click();
+                  }}
+                  className="flex flex-col items-center justify-center gap-1 rounded-lg bg-white px-2 py-2.5 text-xs font-semibold text-pu-navy shadow-sm transition hover:bg-pu-navy hover:text-white"
+                >
+                  <FileImage className="h-4 w-4" />
+                  <span>File</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setPhotoSourceOpen(false);
+                    folderInputRef.current?.click();
+                  }}
+                  className="flex flex-col items-center justify-center gap-1 rounded-lg bg-white px-2 py-2.5 text-xs font-semibold text-pu-navy shadow-sm transition hover:bg-pu-navy hover:text-white"
+                >
+                  <FolderOpen className="h-4 w-4" />
+                  <span>Folder</span>
+                </button>
+              </div>
+            )}
+
+            {cameraModalOpen && (
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Shoot Item Photo"
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+              >
+                <div className="w-full max-w-md space-y-3 rounded-2xl bg-white p-4 shadow-xl">
+                  <div className="flex items-center justify-between">
+                    <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                      <Camera className="h-4 w-4 text-pu-navy" />
+                      Shoot Item Photo
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setCameraModalOpen(false)}
+                      aria-label="Close camera"
+                      className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {cameraError ? (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                      {cameraError}
+                    </div>
+                  ) : (
+                    <div className="overflow-hidden rounded-xl bg-black">
+                      <video
+                        ref={videoRef}
+                        autoPlay
+                        playsInline
+                        muted
+                        className="aspect-[4/3] w-full object-cover"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-2">
+                    {!cameraError && (
+                      <button
+                        type="button"
+                        disabled={!cameraReady}
+                        onClick={() => void handleCaptureFromCamera()}
+                        className="flex-1 rounded-xl bg-pu-navy px-4 py-2.5 text-xs font-bold text-white hover:bg-pu-navy-light disabled:opacity-50"
+                      >
+                        {cameraReady ? 'Capture Photo' : 'Starting camera...'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => cameraInputRef.current?.click()}
+                      className="rounded-xl border border-pu-navy bg-pu-navy-soft px-3.5 py-2.5 text-xs font-bold text-pu-navy hover:bg-pu-navy hover:text-white"
+                    >
+                      Native Camera
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Item Title */}
@@ -605,6 +869,38 @@ export function AddItemPage() {
               className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-pu-navy focus:outline-none focus:ring-2 focus:ring-pu-navy/20"
               required
             />
+          </div>
+
+          {isFreeSharingMode(resolvedListingMode) &&
+            detectPaymentPattern(`${title} ${description}`) && (
+              <div
+                role="status"
+                className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"
+              >
+                <p className="font-bold">Free Sharing Reminder</p>
+                <p className="mt-0.5">
+                  This listing is set to a free mode. Never ask borrowers for money, UPI, or
+                  deposits on free loans — switch to Paid Rent or Sell above if you intend to
+                  charge.
+                </p>
+              </div>
+            )}
+
+          {/* Optional Minimum Borrower Trust Tier */}
+          <div>
+            <label htmlFor="min-borrower-tier" className="block text-xs font-semibold text-slate-700">
+              Minimum Borrower Trust Tier (Optional)
+            </label>
+            <select
+              id="min-borrower-tier"
+              value={minBorrowerTier}
+              onChange={(e) => setMinBorrowerTier(e.target.value as TrustTier)}
+              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-pu-navy focus:outline-none focus:ring-2 focus:ring-pu-navy/20"
+            >
+              <option value="New">New — Open to all verified students</option>
+              <option value="Regular">Regular — 2+ completed loans &amp; 75%+ on-time</option>
+              <option value="Trusted">Trusted — 5+ completed loans &amp; 90%+ on-time</option>
+            </select>
           </div>
 
           <button

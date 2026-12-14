@@ -1,9 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
+import type { BorrowEligibility } from '../types/database';
 import { ItemDetailPage } from './ItemDetailPage';
 
-let mockEligibility = {
+let mockEligibility: BorrowEligibility = {
   allowed: true,
   reasons: [] as string[],
   blocking_sanction: null,
@@ -148,5 +149,27 @@ describe('ItemDetailPage Phase 3 borrow eligibility gates', () => {
     renderItemPage();
     const requestBtn = await screen.findByRole('button', { name: /Request Item/i });
     expect(requestBtn).toBeEnabled();
+    expect(screen.getByText(/Karma Stake \(Low Tier\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/5 Karma/i)).toBeInTheDocument();
+  });
+
+  it('blocks Request Item when available Karma is below the required stake', async () => {
+    mockListingValue = 5000;
+    mockEligibility = {
+      ...mockEligibility,
+      allowed: true,
+      overdue_count: 0,
+      completed_returns: 3,
+      is_full_access: true,
+      max_allowed_value_inr: null,
+      available_karma: 10,
+      held_karma: 40,
+      reasons: [],
+    };
+
+    renderItemPage();
+    expect(await screen.findByText(/Karma Stake \(High Tier\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Need 20 more available Karma to request this item/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Request Item/i })).toBeDisabled();
   });
 });

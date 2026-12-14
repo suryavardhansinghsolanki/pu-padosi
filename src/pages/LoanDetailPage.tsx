@@ -36,6 +36,7 @@ import {
   openLoanDispute,
   respondToLoanDispute,
 } from '../lib/disputes';
+import { computeRequiredStakeKarma } from '../lib/karma';
 import {
   areAllAccessoriesChecked,
   ATTESTED_DISPUTE_CATEGORIES,
@@ -449,11 +450,31 @@ export function LoanDetailPage() {
                 <strong>Borrower:</strong> {loan.borrower?.display_name ?? 'Padosi'}
               </p>
               {loan.estimated_value_inr != null && (
-                <p className="sm:col-span-2">
+                <p>
                   <strong>Reference Value (Not Compensation):</strong> ₹
                   {loan.estimated_value_inr.toLocaleString('en-IN')}
                 </p>
               )}
+              <p>
+                <strong>Karma Stake:</strong>{' '}
+                {(() => {
+                  const stakeAmount =
+                    loan.stake_karma && loan.stake_karma > 0
+                      ? loan.stake_karma
+                      : computeRequiredStakeKarma(loan.estimated_value_inr).stakeKarma;
+                  const status = loan.stake_status ?? 'none';
+                  if (status === 'held') {
+                    return `${stakeAmount} Karma held (auto-releases 48h after clean return)`;
+                  }
+                  if (status === 'released') {
+                    return `${stakeAmount} Karma released back to borrower`;
+                  }
+                  if (status === 'forfeited') {
+                    return `${stakeAmount} Karma forfeited to lender`;
+                  }
+                  return `${stakeAmount} Karma required at pickup`;
+                })()}
+              </p>
             </div>
 
             {loan.borrower_note && (

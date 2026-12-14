@@ -12,9 +12,7 @@
    git status --short
    git log -n 6 --oneline --decorate
    ```
-   - **Active development branch:** `feature/accountability` (currently has **Core Phases 0–8 + Pre-Deploy Audit + Accountability Phases 1–4** complete).
-   - **Live Vercel deployment branch:** `main` / `origin/main` (`https://pu-padosi.vercel.app/`, GitHub repo `https://github.com/suryavardhansinghsolanki/pu-padosi.git`) — currently holds Core Phases 0–8 + Pre-Deploy Audit + Accountability Phases 1–3 (`9be439e`).
-   - Do **NOT** push incomplete Accountability phases onto `main` until the phase gate passes and the user is ready to apply matching SQL migrations in live Supabase.
+   - **Active development & release branch:** `main` / `origin/main` (`https://pu-padosi.vercel.app/`, GitHub repo `https://github.com/suryavardhansinghsolanki/pu-padosi.git`) — now holds **Core Phases 0–8 + Pre-Deploy Audit + Accountability Phases 1–7** (`0001`–`0018`). Apply `0013`–`0018` in Supabase SQL Editor if not yet run on live Supabase.
 2. Read the exact remaining work in **Section 4** below and work **strictly ONE phase at a time**.
 3. Run the **Mandatory Phase Gate** at the end of each completed phase:
    ```bash
@@ -98,6 +96,8 @@
 | `0014_pre_deploy_security_perf_fixes.sql` | Hardened `is_allowed_campus_email()`, `SET search_path = public`, `security_invoker` `public_profiles` + `get_safe_public_profiles()`, 37 `(select auth.uid())` RLS policies, 7 performance indexes (`idx_karma_ledger_user_type_hold`), DPDP `delete_my_account()` photo/chat scrub (safe/conditional if `0012`/`0013` absent) | **Fixed (`9be439e`) — Apply in Supabase SQL Editor** |
 | `0015_accountability_phase3_return_overdue.sql` | `loan_extensions`, `run_overdue_and_reminder_sweep()` (`due-24h`/`due`/`+1d`/`+3d`/`+7d` + `pg_cron`), auto `borrow_lock`, `send_loan_nudge()`, `request_loan_extension()`, `respond_loan_extension()`, `assert_borrow_eligible()` | Done (`ae92b7b` on `main` & `feature/accountability`; **Apply in Supabase SQL Editor**) |
 | `0016_accountability_phase4_disputes.sql` | `loan_disputes`, `listings.is_frozen_dispute`, `loans.is_item_permanently_lost`, `dispute-evidence` bucket, `open_loan_dispute()`, `respond_to_loan_dispute()`, `admin_decide_dispute()`, `appeal_dispute_decision()`, `admin_decide_appeal()` (different admin), `admin_get_dispute_chat()`, `admin_get_user_dispute_stats()`, `purge_expired_dispute_evidence()` | Done (`abb15b7` on `feature/accountability` ONLY; **Apply in Supabase SQL Editor**) |
+| `0017_accountability_phase5_karma_stakes.sql` | `loans.stake_karma` / `stake_status`, `compute_required_stake_karma()`, `hold_loan_stake()`, `release_loan_stake()`, `forfeit_loan_stake()`, `reverse_forfeited_loan_stake_on_appeal()`, `release_eligible_loan_stakes()` (`returned_at + 48h` sweep) | Done on `feature/accountability` ONLY; **Apply in Supabase SQL Editor** |
+| `0018_accountability_phase6_trust_safeguards.sql` | `listings.min_borrower_tier`, `loans_distinct_parties`, `public_trust_stats` / `get_public_trust_stats()`, same-pair `2/30d` Karma cap, request/dispute/appeal rate limits, `confirm_handover_qr()` return fix | Done on `feature/accountability` ONLY; **Apply in Supabase SQL Editor** |
 
 > **Also in `supabase/`:** `supabase/seed/0001_campus_config.sql` (zones, departments, meetup points seed) and `supabase/tests/rls_isolation_test.sql` (SQL RLS test suite).
 
@@ -134,34 +134,20 @@
 
 ## 4. Exact Pending Work Queue (Execute in Sequence)
 
-### Step A — Live Supabase Catch-Up & Verify Phase 4 E2E (User + AI Check)
-1. **Live Supabase SQL Editor:** Confirm/apply `0013` -> `0014` -> `0015` -> `0016` in exact numeric order on live Supabase, then update Supabase **Authentication -> URL Configuration** with `https://pu-padosi.vercel.app` & `https://pu-padosi.vercel.app/**`.
+### Step A — Live Supabase Catch-Up & Verify E2E (User + AI Check)
+1. **Live Supabase SQL Editor:** Confirm/apply `0013` -> `0014` -> `0015` -> `0016` -> `0017` -> `0018` in exact numeric order on live Supabase, then update Supabase **Authentication -> URL Configuration** with `https://pu-padosi.vercel.app` & `https://pu-padosi.vercel.app/**`.
 2. Re-run `npm run verify:rls` (expects all checks passing once `0014` is applied on live Supabase) and check **Supabase Security Advisor & Performance Advisor**.
-3. Run `npm run test:e2e` on `feature/accountability` to verify all 7 Playwright scenarios (14 desktop + mobile runs) pass.
 
-### Step B — Accountability Phase 5: Karma Stake Hold / Release / Forfeit (`0017_accountability_phase5_karma_stakes.sql`)
-- Implement per [`docs/ACCOUNTABILITY_DESIGN.md`](docs/ACCOUNTABILITY_DESIGN.md#L153-L155):
-  - Read tier thresholds & stakes from `policy_config` (`Low 5`, `Medium 15`, `High 30` based on `estimated_value_inr`).
-  - Re-verify `available_karma >= stake` at request (`request_listing_loan`), accept (`accept_request_offer` / `transition_loan_status`), AND pickup (`confirm_handover_qr(..., 'pickup')` and `lender_attest_pickup`).
-  - At pickup, write `-stake` row to `karma_ledger` with `entry_type = 'hold'` and unique `hold_group_id`.
-  - Add idempotent stake auto-release (`entry_type = 'release'`) inside `run_overdue_and_reminder_sweep()` / `sync_my_loan_reminders()` once `returned_at + 48h` elapses with no open/active dispute.
-  - On admin dispute ruling confirming damage/loss (`admin_decide_dispute` / `admin_decide_appeal`), close hold with `'forfeit'` and credit lender `+stake` (`stake_forfeit_award`).
-  - Show required stake + user's `available_karma` clearly in `ItemDetailPage.tsx`, `LoanDetailPage.tsx`, and held vs available breakdown in `ProfilePage.tsx`.
-  - Add Vitest unit/component tests + Playwright E2E + SQL assertions, run full gate checks, commit cleanly on `feature/accountability`, and push.
+### Step B — Accountability Phase 5 (COMPLETED)
+- Implemented in `supabase/migrations/0017_accountability_phase5_karma_stakes.sql`, `src/lib/karma.ts`, `src/pages/ItemDetailPage.tsx`, `src/pages/LoanDetailPage.tsx`, and tests (`karma.test.ts`, `ItemDetailPage.test.tsx`, `rls_isolation_test.sql`, `e2e/borrow-cycle.spec.ts`).
 
-### Step C — Accountability Phase 6: Trust Visibility, Sanction Ladder, Anti-Abuse & Money Safeguard (`0018_accountability_phase6_trust_safeguards.sql`)
-- Implement per [`docs/ACCOUNTABILITY_DESIGN.md`](docs/ACCOUNTABILITY_DESIGN.md#L156-L161):
-  - Create safe `public_trust_stats` view/RPC (`on_time_pct`, `completed_loans`, `current_streak`, `trust_tier`: `New`/`Regular`/`Trusted` — never expose dispute counts or sanction history publicly). Wire `listings.min_borrower_tier` option cleanly.
-  - Display Active Sanctions banner (reason, end date, `"Request Appeal"` CTA) on `ProfilePage.tsx` (without breaking existing tests).
-  - Enforce self-lending block everywhere, cap positive lend/borrow Karma between the same student pair (`2 loans / 30 days` via `policy_config`), and add DB rate limits on borrow requests, disputes, nudges, and appeals.
-  - **Money Safeguard (Decision C1/Q5):** Keep `lend_paid`/`sell` intact; add `"Asked for money / payment"` report reason; show gentle warning banner when text has `₹`/UPI/`gpay`/`paytm`/`send money` + first-borrow banner (`"Padosi is free. Never pay anyone. Report if asked."`) strictly on **free (`give_free` / `lend_free`) and Ask-First loans**; clarify Free vs Rent/Sale in `TermsPage.tsx` & `PrivacyPage.tsx`; append `• Not an official Poornima University service` to `theme.brand.footerLine` (`src/styles/theme.ts`).
-  - Add full Phase 6 unit/component/E2E tests, run full gate checks, commit cleanly, and push.
+### Step C — Accountability Phase 6 (COMPLETED)
+- Implemented in `supabase/migrations/0018_accountability_phase6_trust_safeguards.sql`, `src/components/PublicReliabilityCard.tsx`, `src/lib/safety.ts`, `src/lib/accountability.ts`, `src/styles/theme.ts`, `ItemDetailPage.tsx`, `ProfilePage.tsx`, `AddItemPage.tsx`, `ChatPage.tsx`, `TermsPage.tsx`, `PrivacyPage.tsx`, and unit/component/SQL tests (`safety.test.ts`, `accountability.test.ts`, `PrivacyTerms.test.tsx`, `rls_isolation_test.sql`).
 
-### Step D — Accountability Phase 7: Full Hardening, Regression & Merge to `main`
-- Expand `supabase/tests/rls_isolation_test.sql` & `scripts/verify-rls.mjs` to cover `loan_disputes`, `dispute-evidence`, `loan_extensions`, `held` Karma, non-admin RPC blocks, admin self-role rejection, and disputed-only chat access.
-- Test concurrency (`uq_active_loan_per_listing`, `uq_active_system_borrow_lock_per_loan`, `uq_karma_hold_group_action`) and time-based windows (`+24h` pickup confirm, `due-24h`/`due`/`+1d`/`+3d`/`+7d`, `+48h` dispute/stake release).
-- Verify all Playwright desktop + mobile E2E tests (`npm run test:e2e`), `lint`, `typecheck`, `test`, `build`, `security:audit`.
-- Merge `feature/accountability` into `main` cleanly and push `origin/main` (deploys live to Vercel), then apply `0013`–`0018` in Supabase SQL Editor.
+### Step D — Accountability Phase 7: Full Hardening, Regression & Merge to `main` (COMPLETED)
+- Expanded `supabase/tests/rls_isolation_test.sql` (Sections 1–10) & `scripts/verify-rls.mjs` (Sections 1–10).
+- Verified `npm run lint`, `npm run typecheck`, `npm test` (29/29 files, 88/88 tests), `npm run build`, `npm run security:audit`, and 14/14 Playwright desktop + mobile E2E scenarios.
+- Synced `docs/ARCHITECTURE.md`, `docs/TOOLS_USED.md`, `docs/PROGRESS.md`, merged `feature/accountability` cleanly into `main`, and pushed `origin/main`.
 
 ### Step E — Phase 9: Custom `.com` Domain Move & Post-Launch Checklist (When User Switches from `pu-padosi.vercel.app`)
 - Add `pupadosi.com` + `www.pupadosi.com` DNS (`A`/`CNAME`) in Vercel.
