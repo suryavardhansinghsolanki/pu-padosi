@@ -80,27 +80,63 @@ describe('AddItemPage', () => {
     expect(screen.getByRole('button', { name: /^Lifetime$/i })).toBeInTheDocument();
   });
 
-  it('opens Camera, File, and Folder photo upload options when Add Photo is clicked', async () => {
-    const user = userEvent.setup();
-    render(
-      <MemoryRouter>
-        <AddItemPage />
-      </MemoryRouter>,
-    );
+  it('opens Full HD live camera directly on Take Photo click and removes File/Folder uploaders', async () => {
+    const mockStop = vi.fn();
+    const getUserMediaMock = vi.fn().mockResolvedValue({
+      getVideoTracks: () => [
+        {
+          stop: mockStop,
+          getCapabilities: () => ({ focusMode: ['continuous'] }),
+          applyConstraints: vi.fn().mockResolvedValue(undefined),
+          getSettings: () => ({ width: 1920, height: 1080 }),
+        },
+      ],
+      getTracks: () => [{ stop: mockStop }],
+    });
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const origMediaDevices = navigator.mediaDevices;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: getUserMediaMock },
+    });
 
-    await user.click(screen.getByRole('button', { name: /Add Photo/i }));
+    try {
+      const user = userEvent.setup();
+      render(
+        <MemoryRouter>
+          <AddItemPage />
+        </MemoryRouter>,
+      );
 
-    expect(screen.getByRole('menuitem', { name: /Camera/i })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: /File/i })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: /Folder/i })).toBeInTheDocument();
+      expect(screen.queryByTestId('photo-file-input')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('photo-folder-input')).not.toBeInTheDocument();
+      expect(screen.getByTestId('photo-camera-input')).toHaveAttribute('capture', 'environment');
 
-    expect(screen.getByTestId('photo-camera-input')).toHaveAttribute('capture', 'environment');
-    expect(screen.getByTestId('photo-folder-input')).toHaveAttribute('webkitdirectory');
+      await user.click(screen.getByRole('button', { name: /Take Photo/i }));
 
-    await user.click(screen.getByRole('menuitem', { name: /Camera/i }));
-    expect(screen.getByRole('dialog', { name: /Shoot Item Photo/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Native Camera/i })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Close camera/i }));
-    expect(screen.queryByRole('dialog', { name: /Shoot Item Photo/i })).not.toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: /Shoot Item Photo/i })).toBeInTheDocument();
+      expect(getUserMediaMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          audio: false,
+          video: expect.objectContaining({
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1920, min: 1280 },
+            height: { ideal: 1080, min: 720 },
+          }),
+        }),
+      );
+      expect(await screen.findByText(/1920×1080 HD/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Native Camera/i })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: /Close camera/i }));
+      expect(screen.queryByRole('dialog', { name: /Shoot Item Photo/i })).not.toBeInTheDocument();
+      expect(mockStop).toHaveBeenCalled();
+    } finally {
+      playSpy.mockRestore();
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: origMediaDevices,
+      });
+    }
   });
 });

@@ -181,12 +181,14 @@ export async function stripImageMetadata(
       const ctx = canvas.getContext('2d');
 
       if (ctx) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 0, 0, width, height);
         const blob = await new Promise<Blob | null>((resolve) =>
           canvas.toBlob(
             resolve,
             targetMime,
-            targetMime === 'image/jpeg' || targetMime === 'image/webp' ? 0.88 : undefined,
+            targetMime === 'image/jpeg' || targetMime === 'image/webp' ? 0.92 : undefined,
           ),
         );
         if (blob) {

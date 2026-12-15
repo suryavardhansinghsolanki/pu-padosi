@@ -5,7 +5,6 @@ import {
   useState,
   type ChangeEvent,
   type FormEvent,
-  type InputHTMLAttributes,
 } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -13,8 +12,6 @@ import {
   CalendarClock,
   Camera,
   CheckCircle2,
-  FileImage,
-  FolderOpen,
   IndianRupee,
   Trash2,
   UploadCloud,
@@ -79,13 +76,11 @@ export function AddItemPage() {
   const [minBorrowerTier, setMinBorrowerTier] = useState<TrustTier>('New');
   const [photos, setPhotos] = useState<SelectedPhoto[]>([]);
 
-  const [photoSourceOpen, setPhotoSourceOpen] = useState(false);
   const [cameraModalOpen, setCameraModalOpen] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
+  const [cameraResolution, setCameraResolution] = useState<string | null>(null);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const folderInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -108,37 +103,104 @@ export function AddItemPage() {
         streamRef.current = null;
       }
       setCameraReady(false);
+      setCameraResolution(null);
       return;
     }
 
     let cancelled = false;
     setCameraError(null);
     setCameraReady(false);
+    setCameraResolution(null);
 
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError('Live camera preview is unavailable here. Use "Native Camera" or File/Folder.');
+      setCameraError('Live camera preview is unavailable here. Tap "Native Camera" below to shoot.');
       return;
     }
 
-    navigator.mediaDevices
-      .getUserMedia({ video: { facingMode: 'environment' }, audio: false })
-      .then((stream) => {
-        if (cancelled) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
+    async function startFullHdCamera() {
+      const constraintTiers: MediaStreamConstraints[] = [
+        {
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1920, min: 1280 },
+            height: { ideal: 1080, min: 720 },
+          },
+          audio: false,
+        },
+        {
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
+          audio: false,
+        },
+        {
+          video: { facingMode: 'environment' },
+          audio: false,
+        },
+      ];
+
+      let acquired: MediaStream | null = null;
+      let lastErr: unknown = null;
+
+      for (const constraints of constraintTiers) {
+        try {
+          acquired = await navigator.mediaDevices.getUserMedia(constraints);
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (err instanceof DOMException && err.name === 'NotAllowedError') {
+            break;
+          }
         }
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          void videoRef.current.play().catch(() => {});
+      }
+
+      if (!acquired) {
+        throw lastErr ?? new Error('Camera unavailable');
+      }
+
+      if (cancelled) {
+        acquired.getTracks().forEach((track) => track.stop());
+        return;
+      }
+
+      // Request continuous autofocus when hardware supports it for sharp item photos
+      const videoTrack = acquired.getVideoTracks()[0];
+      if (videoTrack) {
+        try {
+          const caps = videoTrack.getCapabilities?.() as
+            | (MediaTrackCapabilities & { focusMode?: string[] })
+            | undefined;
+          if (caps?.focusMode?.includes('continuous')) {
+            await videoTrack.applyConstraints({
+              advanced: [{ focusMode: 'continuous' }],
+            } as unknown as MediaTrackConstraints);
+          }
+        } catch {
+          // Ignore focus constraint errors on cameras without continuous AF API
         }
-        setCameraReady(true);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setCameraError('Camera permission denied or no camera detected. Use "Native Camera" or File/Folder.');
+        const settings = videoTrack.getSettings?.();
+        if (settings?.width && settings?.height) {
+          setCameraResolution(`${settings.width}×${settings.height}`);
         }
-      });
+      }
+
+      streamRef.current = acquired;
+      if (videoRef.current) {
+        videoRef.current.srcObject = acquired;
+        void videoRef.current.play().catch(() => {});
+      }
+      setCameraReady(true);
+    }
+
+    startFullHdCamera().catch(() => {
+      if (!cancelled) {
+        setCameraError(
+          'Camera permission denied or no camera detected. Tap "Native Camera" below to take a live photo.',
+        );
+      }
+    });
 
     return () => {
       cancelled = true;
@@ -167,17 +229,11 @@ export function AddItemPage() {
   const showPriceInput =
     shareOption === 'sell' || (shareOption === 'lend' && lendPricing === 'paid');
 
-  async function processPhotoFiles(rawFiles: File[], options: { fromFolder?: boolean } = {}) {
+  async function processPhotoFiles(rawFiles: File[]) {
     setError(null);
-    setPhotoSourceOpen(false);
-    const candidates = options.fromFolder
-      ? rawFiles.filter((file) => isSupportedImageFile(file))
-      : rawFiles;
-
+    const candidates = rawFiles.filter((file) => isSupportedImageFile(file));
     if (candidates.length === 0) {
-      if (options.fromFolder) {
-        setError('No JPG, PNG, or WebP images found in the selected folder.');
-      }
+      setError('Unsupported photo format. Please capture a JPG, PNG, or WebP photo.');
       return;
     }
 
@@ -200,36 +256,38 @@ export function AddItemPage() {
       }
       setPhotos((prev) => [...prev, ...additions]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not process image.');
+      setError(err instanceof Error ? err.message : 'Could not process captured photo.');
     } finally {
       setCompressing(false);
     }
   }
 
-  async function handleFileSelect(e: ChangeEvent<HTMLInputElement>, fromFolder = false) {
+  async function handleCameraInputSelect(e: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
     e.target.value = '';
     if (files.length === 0) return;
-    await processPhotoFiles(files, { fromFolder });
+    await processPhotoFiles(files);
   }
 
   async function handleCaptureFromCamera() {
     const video = videoRef.current;
     if (!video || !cameraReady) return;
-    const width = video.videoWidth || 1280;
-    const height = video.videoHeight || 720;
+    const width = video.videoWidth || 1920;
+    const height = video.videoHeight || 1080;
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(video, 0, 0, width, height);
     const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, 'image/jpeg', 0.9),
+      canvas.toBlob(resolve, 'image/jpeg', 0.95),
     );
     if (!blob) {
-      setCameraError('Could not capture photo. Try again or use Native Camera.');
+      setCameraError('Could not capture photo. Try again or tap "Native Camera".');
       return;
     }
 
@@ -372,8 +430,8 @@ export function AddItemPage() {
           <div>
             <h1 className="text-lg font-extrabold text-slate-900">Add Resource</h1>
             <p className="text-xs text-slate-500">
-              Give free, lend (free or paid), or sell within Poornima University. Photos are
-              auto-compressed under 300 KB.
+              Give free, lend (free or paid), or sell within Poornima University. Live Full HD
+              camera photos ensure genuine items and auto-compress under 300 KB.
             </p>
           </div>
 
@@ -396,10 +454,10 @@ export function AddItemPage() {
             </div>
           )}
 
-          {/* Photo Uploader (up to 3 photos) */}
+          {/* Live Camera Photo Capture (up to 3 photos, Full HD camera-only) */}
           <div>
             <span className="block text-xs font-semibold text-slate-700">
-              Item Photos (Up to {MAX_LISTING_PHOTOS})
+              Item Photos (Up to {MAX_LISTING_PHOTOS} — Live Camera Only)
             </span>
 
             <div className="mt-2 grid grid-cols-3 gap-3">
@@ -432,25 +490,23 @@ export function AddItemPage() {
                   <button
                     type="button"
                     disabled={compressing}
-                    onClick={() => setPhotoSourceOpen((prev) => !prev)}
-                    aria-expanded={photoSourceOpen}
-                    aria-haspopup="menu"
-                    className="flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-slate-300 bg-pu-surface p-3 text-center text-xs text-slate-600 transition hover:border-pu-navy hover:text-pu-navy disabled:opacity-50"
+                    onClick={() => setCameraModalOpen(true)}
+                    className="flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-pu-navy/35 bg-pu-surface p-3 text-center text-xs text-slate-700 transition hover:border-pu-navy hover:bg-pu-navy-soft/40 hover:text-pu-navy disabled:opacity-50"
                   >
                     {compressing ? (
                       <span>Compressing...</span>
                     ) : (
                       <>
-                        <Camera className="h-5 w-5 text-pu-navy" />
-                        <span className="font-semibold">Add Photo</span>
-                        <span className="text-[10px] text-slate-400">
-                          Camera • File • Folder
+                        <Camera className="h-6 w-6 text-pu-navy" />
+                        <span className="font-bold">Take Photo</span>
+                        <span className="text-[10px] font-medium text-slate-500">
+                          Live Camera • Full HD
                         </span>
                       </>
                     )}
                   </button>
 
-                  {/* Hidden inputs for Camera (mobile native fallback), File, and Folder */}
+                  {/* Native mobile camera-only fallback (no gallery/file/folder picker) */}
                   <input
                     ref={cameraInputRef}
                     type="file"
@@ -459,94 +515,33 @@ export function AddItemPage() {
                     disabled={compressing}
                     onChange={(e) => {
                       setCameraModalOpen(false);
-                      void handleFileSelect(e);
+                      void handleCameraInputSelect(e);
                     }}
                     className="hidden"
                     data-testid="photo-camera-input"
                   />
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    multiple
-                    disabled={compressing}
-                    onChange={(e) => void handleFileSelect(e)}
-                    className="hidden"
-                    data-testid="photo-file-input"
-                  />
-                  <input
-                    ref={folderInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    multiple
-                    disabled={compressing}
-                    onChange={(e) => void handleFileSelect(e, true)}
-                    className="hidden"
-                    data-testid="photo-folder-input"
-                    {...({ webkitdirectory: '' } as InputHTMLAttributes<HTMLInputElement>)}
-                  />
                 </div>
               )}
             </div>
-
-            {photoSourceOpen && photos.length < MAX_LISTING_PHOTOS && (
-              <div
-                role="menu"
-                aria-label="Choose photo source"
-                className="mt-2.5 grid grid-cols-3 gap-2 rounded-xl border border-pu-navy/20 bg-pu-surface p-2 shadow-sm"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setPhotoSourceOpen(false);
-                    setCameraModalOpen(true);
-                  }}
-                  className="flex flex-col items-center justify-center gap-1 rounded-lg bg-white px-2 py-2.5 text-xs font-semibold text-pu-navy shadow-sm transition hover:bg-pu-navy hover:text-white"
-                >
-                  <Camera className="h-4 w-4" />
-                  <span>Camera</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setPhotoSourceOpen(false);
-                    fileInputRef.current?.click();
-                  }}
-                  className="flex flex-col items-center justify-center gap-1 rounded-lg bg-white px-2 py-2.5 text-xs font-semibold text-pu-navy shadow-sm transition hover:bg-pu-navy hover:text-white"
-                >
-                  <FileImage className="h-4 w-4" />
-                  <span>File</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setPhotoSourceOpen(false);
-                    folderInputRef.current?.click();
-                  }}
-                  className="flex flex-col items-center justify-center gap-1 rounded-lg bg-white px-2 py-2.5 text-xs font-semibold text-pu-navy shadow-sm transition hover:bg-pu-navy hover:text-white"
-                >
-                  <FolderOpen className="h-4 w-4" />
-                  <span>Folder</span>
-                </button>
-              </div>
-            )}
 
             {cameraModalOpen && (
               <div
                 role="dialog"
                 aria-modal="true"
                 aria-label="Shoot Item Photo"
-                className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
               >
-                <div className="w-full max-w-md space-y-3 rounded-2xl bg-white p-4 shadow-xl">
-                  <div className="flex items-center justify-between">
-                    <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-                      <Camera className="h-4 w-4 text-pu-navy" />
-                      Shoot Item Photo
-                    </h2>
+                <div className="w-full max-w-lg space-y-3 rounded-2xl bg-white p-4 shadow-xl">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                        <Camera className="h-4 w-4 text-pu-navy" />
+                        Shoot Item Photo
+                      </h2>
+                      <span className="rounded-full bg-pu-navy-soft px-2 py-0.5 text-[10px] font-bold text-pu-navy">
+                        {cameraResolution ? `${cameraResolution} HD` : 'Full HD 1080p'}
+                      </span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setCameraModalOpen(false)}
@@ -568,7 +563,13 @@ export function AddItemPage() {
                         autoPlay
                         playsInline
                         muted
-                        className="aspect-[4/3] w-full object-cover"
+                        onLoadedMetadata={(e) => {
+                          const el = e.currentTarget;
+                          if (el.videoWidth && el.videoHeight) {
+                            setCameraResolution(`${el.videoWidth}×${el.videoHeight}`);
+                          }
+                        }}
+                        className="aspect-video w-full object-cover"
                       />
                     </div>
                   )}
@@ -581,7 +582,7 @@ export function AddItemPage() {
                         onClick={() => void handleCaptureFromCamera()}
                         className="flex-1 rounded-xl bg-pu-navy px-4 py-2.5 text-xs font-bold text-white hover:bg-pu-navy-light disabled:opacity-50"
                       >
-                        {cameraReady ? 'Capture Photo' : 'Starting camera...'}
+                        {cameraReady ? 'Capture Full HD Photo' : 'Starting Full HD camera...'}
                       </button>
                     )}
                     <button

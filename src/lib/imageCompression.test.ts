@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compressListingPhoto } from './imageCompression';
+import { compressListingPhoto, FULL_HD_MAX_DIMENSION } from './imageCompression';
 import { readFileBytes, stripJpegMetadataSegments } from './imageMetadata';
 
 function buildMinimalJpegWithExif(): Uint8Array {
@@ -45,5 +45,6 @@ describe('compressListingPhoto metadata & MIME security', () => {
     expect(Array.from(clean)).not.toContain(0xe1);
     expect(clean[clean.length - 2]).toBe(0xff);
     expect(clean[clean.length - 1]).toBe(0xd9);
+    expect(FULL_HD_MAX_DIMENSION).toBe(1920);
   });
 });

@@ -70,6 +70,7 @@
   - [x] Vite chunk splitting (`manualChunks` for `react`, `supabase`, `qr`)
   - [x] Playwright 2-user E2E suite (`e2e/borrow-cycle.spec.ts` — 4/4 tests passing across desktop Chrome & mobile Pixel 7)
   - [x] Labelled `[DEMO]` campus seed script (`scripts/seed-demo.mjs`, `npm run seed:demo`)
+  - [x] Enforced live-camera-only Full HD (`1920x1080`) photo capture on `AddItemPage` (direct click opens live camera + continuous autofocus, File/Folder uploaders removed so only genuine captured item photos circulate, `FULL_HD_MAX_DIMENSION = 1920` with EXIF/GPS scrub & `<300 KB` budget)
   - [x] Phase 8 audit, unit tests, E2E, build & commit
 
 ### Accountability Layer (`feature/accountability`)
