@@ -263,11 +263,32 @@ async function main() {
       .eq('loan_id', createdLoanId);
     assert.ok((ownEvents?.length ?? 0) >= 1, 'Participant User A MUST see loan_events for their loan');
 
+    const { data: beforePolicy } = await adminClient
+      .from('policy_config')
+      .select('value_json')
+      .eq('key', 'max_active_borrows')
+      .single();
+
     const policyHack = await clientA
       .from('policy_config')
       .update({ value_json: 99 })
-      .eq('key', 'max_active_borrows');
-    assert.ok(policyHack.error, 'Non-admin User A must NOT update policy_config directly');
+      .eq('key', 'max_active_borrows')
+      .select('key');
+    assert.ok(
+      policyHack.error || (policyHack.data?.length ?? 0) === 0,
+      'Non-admin User A must NOT update policy_config directly',
+    );
+
+    const { data: afterPolicy } = await adminClient
+      .from('policy_config')
+      .select('value_json')
+      .eq('key', 'max_active_borrows')
+      .single();
+    assert.deepEqual(
+      afterPolicy?.value_json,
+      beforePolicy?.value_json,
+      'policy_config row must remain unchanged after direct non-admin update attempt',
+    );
 
     const policyRpcHack = await clientA.rpc('admin_update_policy_config', {
       p_key: 'max_active_borrows',

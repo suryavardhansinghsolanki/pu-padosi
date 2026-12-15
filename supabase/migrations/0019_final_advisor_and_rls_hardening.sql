@@ -105,3 +105,25 @@ begin
   end if;
 end
 $$;
+
+-- ----------------------------------------------------------------------------
+-- 4. Privilege-Level Write Lock on Append-Only / Server-Owned Tables
+-- ----------------------------------------------------------------------------
+do $$
+declare
+  v_tbl text;
+begin
+  foreach v_tbl in array array[
+    'public.policy_config',
+    'public.loan_events',
+    'public.sanctions',
+    'public.karma_ledger',
+    'public.admin_audit_logs'
+  ]
+  loop
+    if to_regclass(v_tbl) is not null then
+      execute format('revoke insert, update, delete on table %s from public, anon, authenticated', v_tbl);
+    end if;
+  end loop;
+end
+$$;
