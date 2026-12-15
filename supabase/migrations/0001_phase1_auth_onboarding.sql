@@ -351,25 +351,34 @@ grant execute on function public.get_my_karma_balance() to authenticated;
 -- ----------------------------------------------------------------------------
 -- 8. Public Profile Projection (Never exposes email, room_number, or flags)
 -- ----------------------------------------------------------------------------
-create or replace view public.public_profiles as
-select
-  p.id,
-  p.display_name,
-  p.year_label,
-  p.department_id,
-  p.zone_id,
-  p.onboarding_completed,
-  p.created_at,
-  coalesce((
-    select sum(k.delta)::integer
-    from public.karma_ledger k
-    where k.user_id = p.id
-  ), 0) as karma_balance
-from public.profiles p
-where p.onboarding_completed = true
-  and p.deleted_at is null
-  and p.is_suspended = false
-  and public.is_verified_campus_user();
+do $$
+begin
+  -- Guard view creation so re-running 0001 on a DB that already applied 0011+ (avatar_path) does not hit ERROR 42P16
+  if to_regclass('public.public_profiles') is null then
+    execute $v$
+      create view public.public_profiles
+      with (security_invoker = true) as
+      select
+        p.id,
+        p.display_name,
+        p.year_label,
+        p.department_id,
+        p.zone_id,
+        p.onboarding_completed,
+        p.created_at,
+        coalesce((
+          select sum(k.delta)::integer
+          from public.karma_ledger k
+          where k.user_id = p.id
+        ), 0) as karma_balance
+      from public.profiles p
+      where p.onboarding_completed = true
+        and p.deleted_at is null
+        and p.is_suspended = false
+        and public.is_verified_campus_user()
+    $v$;
+  end if;
+end $$;
 
 revoke all on public.public_profiles from public, anon;
 grant select on public.public_profiles to authenticated;
