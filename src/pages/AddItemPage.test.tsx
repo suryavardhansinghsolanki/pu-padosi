@@ -80,14 +80,20 @@ describe('AddItemPage', () => {
     expect(screen.getByRole('button', { name: /^Lifetime$/i })).toBeInTheDocument();
   });
 
-  it('opens Full HD live camera directly on Take Photo click and removes File/Folder uploaders', async () => {
+  it('opens Full HD live camera with Flash, Flip, and Auto Lighting directly on Add Photo click', async () => {
     const mockStop = vi.fn();
+    const applyConstraintsMock = vi.fn().mockResolvedValue(undefined);
     const getUserMediaMock = vi.fn().mockResolvedValue({
       getVideoTracks: () => [
         {
           stop: mockStop,
-          getCapabilities: () => ({ focusMode: ['continuous'] }),
-          applyConstraints: vi.fn().mockResolvedValue(undefined),
+          getCapabilities: () => ({
+            torch: true,
+            focusMode: ['continuous'],
+            exposureMode: ['continuous'],
+            whiteBalanceMode: ['continuous'],
+          }),
+          applyConstraints: applyConstraintsMock,
           getSettings: () => ({ width: 1920, height: 1080 }),
         },
       ],
@@ -112,7 +118,7 @@ describe('AddItemPage', () => {
       expect(screen.queryByTestId('photo-folder-input')).not.toBeInTheDocument();
       expect(screen.getByTestId('photo-camera-input')).toHaveAttribute('capture', 'environment');
 
-      await user.click(screen.getByRole('button', { name: /Take Photo/i }));
+      await user.click(screen.getByRole('button', { name: /Add Photo/i }));
 
       expect(screen.getByRole('dialog', { name: /Shoot Item Photo/i })).toBeInTheDocument();
       expect(getUserMediaMock).toHaveBeenCalledWith(
@@ -126,6 +132,36 @@ describe('AddItemPage', () => {
         }),
       );
       expect(await screen.findByText(/1920×1080 HD/i)).toBeInTheDocument();
+      expect(applyConstraintsMock).toHaveBeenCalledWith({
+        advanced: [
+          {
+            focusMode: 'continuous',
+            exposureMode: 'continuous',
+            whiteBalanceMode: 'continuous',
+          },
+        ],
+      });
+
+      // Toggle Flash On
+      const flashBtn = screen.getByRole('button', { name: /Turn Flash On/i });
+      expect(flashBtn).toBeEnabled();
+      await user.click(flashBtn);
+      expect(applyConstraintsMock).toHaveBeenCalledWith({ advanced: [{ torch: true }] });
+      expect(screen.getByRole('button', { name: /Turn Flash Off/i })).toBeInTheDocument();
+
+      // Flip Camera switches to user-facing Full HD lens
+      await user.click(screen.getByRole('button', { name: /Flip Camera/i }));
+      expect(getUserMediaMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          audio: false,
+          video: expect.objectContaining({
+            facingMode: { ideal: 'user' },
+            width: { ideal: 1920, min: 1280 },
+            height: { ideal: 1080, min: 720 },
+          }),
+        }),
+      );
+
       expect(screen.getByRole('button', { name: /Native Camera/i })).toBeInTheDocument();
 
       await user.click(screen.getByRole('button', { name: /Close camera/i }));

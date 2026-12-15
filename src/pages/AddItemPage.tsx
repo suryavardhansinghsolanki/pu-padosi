@@ -12,7 +12,9 @@ import {
   CalendarClock,
   Camera,
   CheckCircle2,
+  Flashlight,
   IndianRupee,
+  RefreshCw,
   Trash2,
   UploadCloud,
   X,
@@ -48,6 +50,13 @@ interface SelectedPhoto {
   originalSize: number;
 }
 
+interface ExtendedTrackCapabilities extends MediaTrackCapabilities {
+  torch?: boolean;
+  focusMode?: string[];
+  exposureMode?: string[];
+  whiteBalanceMode?: string[];
+}
+
 type PrimaryShareOption = 'give_free' | 'lend' | 'sell';
 type LendPricingOption = 'free' | 'paid';
 
@@ -80,6 +89,9 @@ export function AddItemPage() {
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraResolution, setCameraResolution] = useState<string | null>(null);
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [flashSupported, setFlashSupported] = useState(false);
+  const [flashOn, setFlashOn] = useState(false);
 
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -104,6 +116,8 @@ export function AddItemPage() {
       }
       setCameraReady(false);
       setCameraResolution(null);
+      setFlashSupported(false);
+      setFlashOn(false);
       return;
     }
 
@@ -111,6 +125,8 @@ export function AddItemPage() {
     setCameraError(null);
     setCameraReady(false);
     setCameraResolution(null);
+    setFlashSupported(false);
+    setFlashOn(false);
 
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       setCameraError('Live camera preview is unavailable here. Tap "Native Camera" below to shoot.');
@@ -121,7 +137,7 @@ export function AddItemPage() {
       const constraintTiers: MediaStreamConstraints[] = [
         {
           video: {
-            facingMode: { ideal: 'environment' },
+            facingMode: { ideal: facingMode },
             width: { ideal: 1920, min: 1280 },
             height: { ideal: 1080, min: 720 },
           },
@@ -129,14 +145,14 @@ export function AddItemPage() {
         },
         {
           video: {
-            facingMode: { ideal: 'environment' },
+            facingMode: { ideal: facingMode },
             width: { ideal: 1920 },
             height: { ideal: 1080 },
           },
           audio: false,
         },
         {
-          video: { facingMode: 'environment' },
+          video: { facingMode },
           audio: false,
         },
       ];
@@ -165,20 +181,26 @@ export function AddItemPage() {
         return;
       }
 
-      // Request continuous autofocus when hardware supports it for sharp item photos
+      // Apply automatic continuous autofocus, exposure & white-balance + detect torch support
       const videoTrack = acquired.getVideoTracks()[0];
       if (videoTrack) {
         try {
-          const caps = videoTrack.getCapabilities?.() as
-            | (MediaTrackCapabilities & { focusMode?: string[] })
-            | undefined;
-          if (caps?.focusMode?.includes('continuous')) {
+          const caps = videoTrack.getCapabilities?.() as ExtendedTrackCapabilities | undefined;
+          setFlashSupported(Boolean(caps?.torch));
+
+          const autoTuning: Record<string, string> = {};
+          if (caps?.focusMode?.includes('continuous')) autoTuning.focusMode = 'continuous';
+          if (caps?.exposureMode?.includes('continuous')) autoTuning.exposureMode = 'continuous';
+          if (caps?.whiteBalanceMode?.includes('continuous')) {
+            autoTuning.whiteBalanceMode = 'continuous';
+          }
+          if (Object.keys(autoTuning).length > 0) {
             await videoTrack.applyConstraints({
-              advanced: [{ focusMode: 'continuous' }],
+              advanced: [autoTuning],
             } as unknown as MediaTrackConstraints);
           }
         } catch {
-          // Ignore focus constraint errors on cameras without continuous AF API
+          // Ignore hardware constraint rejections on devices without manual AF/AE/WB APIs
         }
         const settings = videoTrack.getSettings?.();
         if (settings?.width && settings?.height) {
@@ -209,7 +231,7 @@ export function AddItemPage() {
         streamRef.current = null;
       }
     };
-  }, [cameraModalOpen]);
+  }, [cameraModalOpen, facingMode]);
 
   const prohibitedMatch = useMemo(
     () => findProhibitedItemMatch(title, description),
@@ -269,6 +291,54 @@ export function AddItemPage() {
     await processPhotoFiles(files);
   }
 
+  async function handleToggleFlash() {
+    const videoTrack = streamRef.current?.getVideoTracks()[0];
+    if (!videoTrack || !flashSupported) return;
+    const nextFlash = !flashOn;
+    try {
+      await videoTrack.applyConstraints({
+        advanced: [{ torch: nextFlash }],
+      } as unknown as MediaTrackConstraints);
+      setFlashOn(nextFlash);
+    } catch {
+      setFlashSupported(false);
+      setFlashOn(false);
+    }
+  }
+
+  function handleFlipCamera() {
+    setFlashOn(false);
+    setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'));
+  }
+
+  /**
+   * Computes a quick adaptive low-light filter when the live camera frame is dim,
+   * leaving well-lit daytime shots untouched.
+   */
+  function getAdaptiveLightingFilter(video: HTMLVideoElement): string {
+    try {
+      const sample = document.createElement('canvas');
+      sample.width = 32;
+      sample.height = 32;
+      const sCtx = sample.getContext('2d');
+      if (!sCtx) return 'none';
+      sCtx.drawImage(video, 0, 0, 32, 32);
+      const { data } = sCtx.getImageData(0, 0, 32, 32);
+      let lumaSum = 0;
+      const pixelCount = data.length / 4;
+      for (let i = 0; i < data.length; i += 4) {
+        lumaSum +=
+          0.299 * (data[i] ?? 0) + 0.587 * (data[i + 1] ?? 0) + 0.114 * (data[i + 2] ?? 0);
+      }
+      const avgLuma = pixelCount > 0 ? lumaSum / pixelCount : 128;
+      if (avgLuma < 75) return 'brightness(1.18) contrast(1.07) saturate(1.04)';
+      if (avgLuma < 105) return 'brightness(1.09) contrast(1.05)';
+      return 'none';
+    } catch {
+      return 'none';
+    }
+  }
+
   async function handleCaptureFromCamera() {
     const video = videoRef.current;
     if (!video || !cameraReady) return;
@@ -282,7 +352,10 @@ export function AddItemPage() {
 
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
+    ctx.filter = getAdaptiveLightingFilter(video);
     ctx.drawImage(video, 0, 0, width, height);
+    ctx.filter = 'none';
+
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, 'image/jpeg', 0.95),
     );
@@ -498,15 +571,13 @@ export function AddItemPage() {
                     ) : (
                       <>
                         <Camera className="h-6 w-6 text-pu-navy" />
-                        <span className="font-bold">Take Photo</span>
-                        <span className="text-[10px] font-medium text-slate-500">
-                          Live Camera • Full HD
-                        </span>
+                        <span className="font-bold">Add Photo</span>
+                        <span className="text-[10px] font-medium text-slate-500">Camera</span>
                       </>
                     )}
                   </button>
 
-                  {/* Native mobile camera-only fallback (no gallery/file/folder picker) */}
+                  {/* Native camera-only fallback (File/Folder pickers paused so only live photos circulate) */}
                   <input
                     ref={cameraInputRef}
                     type="file"
@@ -557,7 +628,7 @@ export function AddItemPage() {
                       {cameraError}
                     </div>
                   ) : (
-                    <div className="overflow-hidden rounded-xl bg-black">
+                    <div className="relative overflow-hidden rounded-xl bg-black">
                       <video
                         ref={videoRef}
                         autoPlay
@@ -571,19 +642,54 @@ export function AddItemPage() {
                         }}
                         className="aspect-video w-full object-cover"
                       />
+                      <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full bg-black/60 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                        {facingMode === 'environment' ? 'Back Camera' : 'Front Camera'} • Auto
+                        Light
+                      </span>
                     </div>
                   )}
 
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {!cameraError && (
-                      <button
-                        type="button"
-                        disabled={!cameraReady}
-                        onClick={() => void handleCaptureFromCamera()}
-                        className="flex-1 rounded-xl bg-pu-navy px-4 py-2.5 text-xs font-bold text-white hover:bg-pu-navy-light disabled:opacity-50"
-                      >
-                        {cameraReady ? 'Capture Full HD Photo' : 'Starting Full HD camera...'}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={!cameraReady}
+                          onClick={handleFlipCamera}
+                          aria-label="Flip Camera"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 hover:border-pu-navy hover:text-pu-navy disabled:opacity-50"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          Flip
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!cameraReady || !flashSupported}
+                          onClick={() => void handleToggleFlash()}
+                          aria-label={flashOn ? 'Turn Flash Off' : 'Turn Flash On'}
+                          title={
+                            flashSupported
+                              ? 'Toggle flashlight'
+                              : 'Flashlight unavailable on this lens/browser'
+                          }
+                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                            flashOn
+                              ? 'border-pu-gold bg-pu-gold text-pu-navy-dark shadow-sm'
+                              : 'border-slate-300 bg-white text-slate-700 hover:border-pu-navy hover:text-pu-navy'
+                          }`}
+                        >
+                          <Flashlight className="h-3.5 w-3.5" />
+                          {flashOn ? 'Flash On' : 'Flash'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!cameraReady}
+                          onClick={() => void handleCaptureFromCamera()}
+                          className="min-w-[140px] flex-1 rounded-xl bg-pu-navy px-4 py-2.5 text-xs font-bold text-white hover:bg-pu-navy-light disabled:opacity-50"
+                        >
+                          {cameraReady ? 'Capture Photo' : 'Starting Full HD camera...'}
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
