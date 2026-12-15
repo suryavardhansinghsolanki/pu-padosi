@@ -36,22 +36,22 @@
 | :--- | :--- | :--- |
 | `npm run lint` | **PASSED** | `0` errors, `0` warnings across workspace |
 | `npm run typecheck` | **PASSED** | `tsc --noEmit` exit `0` |
-| `npm test` | **PASSED** | **26 test files, 66 tests passed** (jsdom unit/component tests, 0 stderr warnings) |
-| `npm run build` | **PASSED** | `index` chunk **`304.80 kB`** (`90.82 kB` gzip), PWA precache `71 entries`, 0 warnings |
-| `npm run security:audit` | **PASSED** | `83` source files, `66` bundle files scanned — `0` leaked secrets or XSS sinks |
-| `npm run test:e2e` | **PASSED** | **8/8 Playwright tests** (`chromium-desktop` 4/4 + `chromium-mobile` 4/4, `workers: 1`, mocked Supabase routes) |
+| `npm run test` | **PASSED** | **29 test files, 88 tests passed** (jsdom unit/component tests, 0 stderr warnings) |
+| `npm run build` | **PASSED** | `index` chunk **`304.95 kB`** (`90.88 kB` gzip), PWA precache `73 entries`, 0 warnings |
+| `npm run security:audit` | **PASSED** | `88` source files, `68` bundle files scanned — `0` leaked secrets or XSS sinks |
+| `npm run security:secrets` | **PASSED** | `--all`, `156` tracked items scanned via `.githooks/` privacy guard |
+| `npm run test:e2e` | **PASSED** | **14/14 Playwright scenarios** (`chromium-desktop` 7/7 + `chromium-mobile` 7/7, `workers: 1`, mocked Supabase routes) |
 | Mobile Web Vitals (`dist/` preview, Pixel 7) | **Measured** | `/` warm: FCP `120 ms`, LCP `976 ms`, CLS `0`; `/login`: FCP `84 ms`, LCP `440 ms`, CLS `0`; `/privacy`: FCP `48 ms`, LCP `396 ms`, CLS `0` (note: first cold browser visit with uncached external Google Fonts hit `10.8s` FCP before browser cache/SW warmed) |
 | `npm audit --omit=dev` | **1 High** | `zod <4.6.6` (`GHSA-mrhx-c7xc-m3w5` memory exhaustion on oversized collections; fix requires breaking `zod@4.x` upgrade) |
-| `npm run verify:rls` (Live Supabase) | **FAILED on `evil.com?@poornima.edu.in`** | Proved live DB still runs old `0001` regex until **`0014_pre_deploy_security_perf_fixes.sql`** is manually run in Supabase SQL Editor |
+| `npm run verify:rls` (Live Supabase) | **PASSED** | `ALL LIVE RLS, STORAGE & ACCOUNTABILITY PHASE 1-6 ISOLATION CHECKS PASSED!` against live Supabase post-`0020` |
 
 ---
 
 ## 3. Final Launch Checklist (For `https://pu-padosi.vercel.app/` & Future `.com` Domain Move)
 
-1. **Right Now (Fresh/Live Supabase + Vercel Staging `https://pu-padosi.vercel.app/`):**
-   - Run all migrations in exact numeric order (`0001` → `0019`, ending with [`0019_final_advisor_and_rls_hardening.sql`](file:///d:/ADHVIT/Hackathon/Theme%20Like%20Poornima/supabase/migrations/0019_final_advisor_and_rls_hardening.sql)) + [`supabase/seed/0001_campus_config.sql`](file:///d:/ADHVIT/Hackathon/Theme%20Like%20Poornima/supabase/seed/0001_campus_config.sql) in Supabase SQL Editor.
-   - In Supabase Dashboard -> **Authentication -> URL Configuration**: add `https://pu-padosi.vercel.app` as Site URL and `https://pu-padosi.vercel.app/**` in Redirect URLs so staging OTP/session links work cleanly.
-   - Run `npm run verify:rls` and refresh Supabase **Security Advisor** & **Performance Advisor**.
+1. **Staging Status (Live Supabase + Vercel `https://pu-padosi.vercel.app/`):**
+   - All migrations (`0001`–`0020`) + [`supabase/seed/0001_campus_config.sql`](file:///d:/ADHVIT/Hackathon/Theme%20Like%20Poornima/supabase/seed/0001_campus_config.sql) applied cleanly; `npm run verify:rls` passes end-to-end (`ALL LIVE RLS, STORAGE & ACCOUNTABILITY PHASE 1-6 ISOLATION CHECKS PASSED!`).
+   - Confirm Supabase Dashboard -> **Authentication -> URL Configuration** has `https://pu-padosi.vercel.app` as Site URL and `https://pu-padosi.vercel.app/**` in Redirect URLs while testing on Vercel staging.
 2. **Future Checklist When Switching to Custom `.com` Domain (`pupadosi.com` or Other):**
    - Point DNS (`A` / `CNAME` records shown by Vercel) for root `.com` & `www.` to Vercel.
    - Update `VITE_APP_URL` in Vercel Environment Variables to `https://<your-domain>` and trigger redeploy.

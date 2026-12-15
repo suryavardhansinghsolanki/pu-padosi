@@ -35,10 +35,10 @@
 | **ESLint 9** + `typescript-eslint` | Static code quality & React hooks linting |
 | **Vitest** + **React Testing Library** + **jsdom** | Unit and component testing |
 | **Playwright (`@playwright/test`)** | Two-user end-to-end borrow cycle verification (desktop + mobile) |
-| **Custom Static & RLS Audits** (`scripts/security-audit.mjs`, `scripts/verify-rls.mjs`) | Secret/XSS bundle scanning & live two-user/anon Postgres + Storage RLS isolation checks |
+| **Custom Static, Secret & RLS Audits** (`scripts/security-audit.mjs`, `scripts/git-secret-guard.mjs`, `scripts/verify-rls.mjs`) | Secret/XSS bundle scanning, pre-commit/pre-push Git privacy hooks (`.githooks/`), and live two-user/anon Postgres + Storage RLS isolation checks |
 | **Client Image Metadata Sanitizer** (`src/lib/imageMetadata.ts`) | Zero-dependency Canvas re-encode + binary JPEG/PNG EXIF/GPS segment stripping on all uploads |
 
 ## 5. AI Tools Used (Hackathon Rules 17 & 21)
 - **Claude (R&D Report & Architecture Input):** Used during problem research (`Community Resource Sharing: R&D Report`) and available for repo handoff via `CLAUDE.md`.
 - **Antigravity / Gemini AI Coding Assistant:** Used for phased architecture design, TypeScript/React/SQL implementation, test generation, and documentation.
-- **Multi-Agent Continuity:** `AI_HANDOFF.md`, `AGENTS.md`, `CLAUDE.md`, `docs/PROGRESS.md`, `docs/ACCOUNTABILITY_DESIGN.md`, and `docs/ARCHITECTURE.md` maintained across Accountability Phases 1–7 (`0001`–`0018`).
+- **Multi-Agent Continuity:** `AI_HANDOFF.md`, `AGENTS.md`, `CLAUDE.md`, `docs/PROGRESS.md`, `docs/ACCOUNTABILITY_DESIGN.md`, and `docs/ARCHITECTURE.md` maintained across Core Phases 0–8, Pre-Deploy Hardening, and Accountability Phases 1–7 (`0001`–`0020`).

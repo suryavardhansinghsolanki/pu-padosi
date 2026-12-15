@@ -1,6 +1,6 @@
 # PU Padosi — System Architecture, Data Model & Security Model
 
-> Updated through Accountability Layer Phases 1–7 (`0001`–`0018`, ready for `main` merge).
+> Updated through Accountability Layer Phases 1–7 and Advisor/RLS Hardening (`0001`–`0020`, live on `main`).
 
 ---
 
@@ -38,7 +38,7 @@ The app has no separate application server. The browser uses the public Supabase
 
 ---
 
-## 2. Core Data Model (Implemented across Migrations `0001`–`0018`)
+## 2. Core Data Model (Implemented across Migrations `0001`–`0020`)
 
 ```mermaid
 erDiagram
@@ -130,7 +130,8 @@ stateDiagram-v2
    - Handover condition photos (`handover-photos`), avatars (`avatar-photos`), and item photos (`listing-photos`) live in private Supabase Storage buckets with participant/owner RLS policies; client uploads validate magic bytes (`src/lib/imageMetadata.ts`) and strip EXIF/GPS metadata on **every** file size before upload.
    - Self-service account deletion (`src/lib/account.ts` + `delete_my_account()` in `0014`) purges Storage photos, clears `avatar_path` & `photo_paths`, redacts historical `loan_messages` sent by the user, revokes sessions globally, and keeps anonymised loan records (`Deleted User`).
 3. **Server-Authoritative Writes:**
-   - `karma_ledger` has zero INSERT/UPDATE/DELETE policies for clients; only `SECURITY DEFINER` Postgres functions write to it.
+   - `karma_ledger` and server-owned audit/governance tables (`policy_config`, `loan_events`, `sanctions`, `admin_audit_logs`) have zero client INSERT/UPDATE/DELETE policies and revoke write table privileges (`0019`–`0020`); only `SECURITY DEFINER` Postgres functions write to them.
+    - All trigger and event-trigger functions plus internal policy helpers (`get_policy_int`, `get_policy_json`, `compute_required_stake_karma`) revoke `PUBLIC`/`anon`/`authenticated` `EXECUTE` (`0020`).
    - Loan transitions execute via `transition_loan_status()` RPC validating caller role, state machine edges, and no overlapping active loan on the same `listing_id` (backed by partial unique index `uq_active_loan_per_listing`).
    - QR tokens are signed server-side in Postgres `pgcrypto` HMAC using `private.app_secrets` (`qr_hmac_secret`, unreachable by PostgREST), single-use (`used_at IS NULL`), and expire in 2 minutes.
    - **Scheduled work and catch-up:** Supabase projects may not have `pg_cron` enabled. Reminder/catch-up RPCs run when users open relevant app screens; scheduled processing is used only where `pg_cron` is configured. App-open catch-up does not guarantee an immediate notification while a user is away.

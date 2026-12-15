@@ -153,7 +153,7 @@ See [PRE_DEPLOY_AUDIT_HANDOFF.md](./PRE_DEPLOY_AUDIT_HANDOFF.md) for the full is
 ---
 
 ## Handoff Context (For Antigravity / Claude / Codex / Cursor)
-Read **[`AI_HANDOFF.md`](../AI_HANDOFF.md)** FIRST for the full project inventory, locked rules/defaults, exact file locations, and ordered pending queue (`Phases 5 -> 6 -> 7 -> Phase 9`).
+Read **[`AI_HANDOFF.md`](../AI_HANDOFF.md)** FIRST for the full project inventory, locked rules/defaults, exact file locations, and the remaining launch queue (**Phase 9** custom `.com` domain & Resend DNS).
 1. Confirm you are on branch `feature/accountability` (`git status` & `git log -n 6 --oneline`) — `main` stays deploy-safe while Accountability Phases 5–7 are completed.
 2. Apply migrations `0013`, `0014`, `0015`, `0016` in order in Supabase SQL Editor before live RLS verification (`npm run verify:rls`).
 3. Gate every phase with `npm run lint && npm run typecheck && npm test && npm run build && npm run security:audit`.

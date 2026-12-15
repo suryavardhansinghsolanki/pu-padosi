@@ -12,8 +12,8 @@
    git status --short
    git log -n 6 --oneline --decorate
    ```
-   - **Active development & release branch:** `main` / `origin/main` (`https://pu-padosi.vercel.app/`, GitHub repo `https://github.com/suryavardhansinghsolanki/pu-padosi.git`) — now holds **Core Phases 0–8 + Pre-Deploy Audit + Accountability Phases 1–7** (`0001`–`0018`). Apply `0013`–`0018` in Supabase SQL Editor if not yet run on live Supabase.
-2. Read the exact remaining work in **Section 4** below and work **strictly ONE phase at a time**.
+   - **Active release branch:** `main` / `origin/main` (`https://pu-padosi.vercel.app/`, GitHub repo `https://github.com/suryavardhansinghsolanki/pu-padosi.git`) — holds **Core Phases 0–8 + Pre-Deploy & Advisor Hardening + Accountability Phases 1–7** (`0001`–`0020`, applied and verified on live Supabase).
+2. Read the exact remaining work in **Section 4** below (`Step E / Phase 9` only) and work **strictly ONE phase at a time**.
 3. Run the **Mandatory Phase Gate** at the end of each completed phase:
    ```bash
    npm run lint
@@ -30,8 +30,8 @@
 ## 1. Non-Negotiable Project Rules (Identical Behavior Across Every AI Tool)
 
 1. **Zero Lies / Zero Fake Claims:** Never mark something done unless implemented AND verified with actual test/command output. Never fabricate metrics or unverified claims.
-2. **One Phase at a Time:** Follow sequence strictly (**Accountability Phase 5 -> Phase 6 -> Phase 7 -> Merge to `main` -> Phase 9 Custom `.com` Launch**).
-3. **Never Edit Applied SQL Migrations (`0001`–`0016`):** Always create a new additive migration file (`0017_...`, `0018_...`, etc.). Summarize every new SQL migration clearly so the user can review and run it in Supabase SQL Editor.
+2. **One Phase at a Time:** All Core Phases 0–8 and Accountability Phases 1–7 (`0001`–`0020`) are complete and merged to `main`; only **Phase 9 (Custom `.com` Launch)** remains.
+3. **Never Edit Applied SQL Migrations (`0001`–`0020`):** Always create a new additive migration file (`0021_...`). Summarize every new SQL migration clearly so the user can review and run it in Supabase SQL Editor.
 4. **Never Expose or Commit Secrets:** Never print or commit `.env.local`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `QR_SIGNING_SECRET`, or admin bootstrap passwords. Keep real secrets strictly in gitignored `.env.local` and Vercel/Supabase dashboards.
 5. **Preserve 100% Existing Features & Branding:**
    - Brand: **PU Padosi** (`Poornima University` official logo `public/assets/pu-logo.jpg`, campus photo `public/assets/pu-campus.jpg`, crest SVG `public/pu-padosi-crest.svg`, Navy `#0D2B6B` & Gold `#F5B700` theme).
@@ -92,14 +92,14 @@
 | `0010_phase8_security_audit_fixes.sql` | Security hardening, `admin_audit_logs`, `admin_list_profiles()`, `guard_borrow_request_writes()` | Done (Applied on live Supabase) |
 | `0011_phase8_profile_avatars.sql` | `profiles.avatar_path`, `avatar-photos` private bucket (JPG/PNG), `update_my_avatar()` | Done (Applied on live Supabase) |
 | `0012_accountability_phase1_foundation.sql` | `policy_config`, `loan_events`, `sanctions`, `prevent_row_mutation()`, `karma_ledger` `entry_type`/`hold_group_id`, `compute_user_karma_breakdown()`, `can_borrow()`, `active_sanctions()` | Done (Applied on live Supabase) |
-| `0013_accountability_phase2_handover_reliability.sql` | `listings.accessories`, `loan_checkins`, `check_in_at_meetup()`, `report_handover_no_show()`, `lender_attest_pickup()`, `respond_attested_pickup()`, `process_pending_attested_handovers()`, `checklist_covers_snapshot()` | **Verify/Apply in Supabase SQL Editor** |
-| `0014_pre_deploy_security_perf_fixes.sql` | Hardened `is_allowed_campus_email()`, `SET search_path = public`, `security_invoker` `public_profiles` + `get_safe_public_profiles()`, 37 `(select auth.uid())` RLS policies, 7 performance indexes (`idx_karma_ledger_user_type_hold`), DPDP `delete_my_account()` photo/chat scrub (safe/conditional if `0012`/`0013` absent) | **Fixed (`9be439e`) — Apply in Supabase SQL Editor** |
-| `0015_accountability_phase3_return_overdue.sql` | `loan_extensions`, `run_overdue_and_reminder_sweep()` (`due-24h`/`due`/`+1d`/`+3d`/`+7d` + `pg_cron`), auto `borrow_lock`, `send_loan_nudge()`, `request_loan_extension()`, `respond_loan_extension()`, `assert_borrow_eligible()` | Done (`ae92b7b` on `main` & `feature/accountability`; **Apply in Supabase SQL Editor**) |
-| `0016_accountability_phase4_disputes.sql` | `loan_disputes`, `listings.is_frozen_dispute`, `loans.is_item_permanently_lost`, `dispute-evidence` bucket, `open_loan_dispute()`, `respond_to_loan_dispute()`, `admin_decide_dispute()`, `appeal_dispute_decision()`, `admin_decide_appeal()` (different admin), `admin_get_dispute_chat()`, `admin_get_user_dispute_stats()`, `purge_expired_dispute_evidence()` | Done (`abb15b7` on `feature/accountability` ONLY; **Apply in Supabase SQL Editor**) |
-| `0017_accountability_phase5_karma_stakes.sql` | `loans.stake_karma` / `stake_status`, `compute_required_stake_karma()`, `hold_loan_stake()`, `release_loan_stake()`, `forfeit_loan_stake()`, `reverse_forfeited_loan_stake_on_appeal()`, `release_eligible_loan_stakes()` (`returned_at + 48h` sweep) | Done on `feature/accountability` ONLY; **Apply in Supabase SQL Editor** |
-| `0018_accountability_phase6_trust_safeguards.sql` | `listings.min_borrower_tier`, `loans_distinct_parties`, `public_trust_stats` / `get_public_trust_stats()`, same-pair `2/30d` Karma cap, request/dispute/appeal rate limits, `confirm_handover_qr()` return fix | Done (`main` & `feature/accountability`; **Apply in Supabase SQL Editor**) |
-| `0019_final_advisor_and_rls_hardening.sql` | Dynamic `search_path = public` lock across all `public` functions, `PUBLIC`/`anon` execute & view revoke preserving `authenticated` RLS/RPC access, `security_invoker = true` verification, Phase 4–6 indexes | Done (Apply in **`0001`–`0020`**) |
-| `0020_advisor_cleanup_and_policy_consolidations.sql` | Splits config `FOR ALL` admin policies to remove duplicate `SELECT` policies (`0006`), revokes `EXECUTE` on trigger/event_trigger functions (`0028`/`0029`) + internal policy helpers, write-locks server-owned tables | Done (Run last in **`0001`–`0020`**) |
+| `0013_accountability_phase2_handover_reliability.sql` | `listings.accessories`, `loan_checkins`, `check_in_at_meetup()`, `report_handover_no_show()`, `lender_attest_pickup()`, `respond_attested_pickup()`, `process_pending_attested_handovers()`, `checklist_covers_snapshot()` | Done (Applied on live Supabase) |
+| `0014_pre_deploy_security_perf_fixes.sql` | Hardened `is_allowed_campus_email()`, `SET search_path = public`, `security_invoker` `public_profiles` + `get_safe_public_profiles()`, 37 `(select auth.uid())` RLS policies, 7 performance indexes (`idx_karma_ledger_user_type_hold`), DPDP `delete_my_account()` photo/chat scrub (safe/conditional if `0012`/`0013` absent) | Done (Applied on live Supabase) |
+| `0015_accountability_phase3_return_overdue.sql` | `loan_extensions`, `run_overdue_and_reminder_sweep()` (`due-24h`/`due`/`+1d`/`+3d`/`+7d` + `pg_cron`), auto `borrow_lock`, `send_loan_nudge()`, `request_loan_extension()`, `respond_loan_extension()`, `assert_borrow_eligible()` | Done (Applied on live Supabase) |
+| `0016_accountability_phase4_disputes.sql` | `loan_disputes`, `listings.is_frozen_dispute`, `loans.is_item_permanently_lost`, `dispute-evidence` bucket, `open_loan_dispute()`, `respond_to_loan_dispute()`, `admin_decide_dispute()`, `appeal_dispute_decision()`, `admin_decide_appeal()` (different admin), `admin_get_dispute_chat()`, `admin_get_user_dispute_stats()`, `purge_expired_dispute_evidence()` | Done (Applied on live Supabase) |
+| `0017_accountability_phase5_karma_stakes.sql` | `loans.stake_karma` / `stake_status`, `compute_required_stake_karma()`, `hold_loan_stake()`, `release_loan_stake()`, `forfeit_loan_stake()`, `reverse_forfeited_loan_stake_on_appeal()`, `release_eligible_loan_stakes()` (`returned_at + 48h` sweep) | Done (Applied on live Supabase) |
+| `0018_accountability_phase6_trust_safeguards.sql` | `listings.min_borrower_tier`, `loans_distinct_parties`, `public_trust_stats` / `get_public_trust_stats()`, same-pair `2/30d` Karma cap, request/dispute/appeal rate limits, `confirm_handover_qr()` return fix | Done (Applied on live Supabase) |
+| `0019_final_advisor_and_rls_hardening.sql` | Dynamic `search_path = public` lock across all `public` functions, `PUBLIC`/`anon` execute & view revoke preserving `authenticated` RLS/RPC access, `security_invoker = true` verification, Phase 4–6 indexes, server-table write locks | Done (Applied on live Supabase) |
+| `0020_advisor_cleanup_and_policy_consolidations.sql` | Splits config `FOR ALL` admin policies to remove duplicate `SELECT` policies (`0006`), revokes `EXECUTE` on trigger/event_trigger functions (`0028`/`0029`) + internal policy helpers, write-locks server-owned tables | Done (Applied on live Supabase) |
 
 > **Also in `supabase/`:** `supabase/seed/0001_campus_config.sql` (zones, departments, meetup points seed) and `supabase/tests/rls_isolation_test.sql` (SQL RLS test suite).
 
@@ -123,22 +123,24 @@
   - `npm run verify:rls` -> [`scripts/verify-rls.mjs`](scripts/verify-rls.mjs) (live multi-user RLS + storage isolation verifier)
   - `npm run seed:admins` -> [`scripts/seed-admins.mjs`](scripts/seed-admins.mjs)
   - `npm run seed:demo` -> [`scripts/seed-demo.mjs`](scripts/seed-demo.mjs) (local/staging only — NEVER run against production)
-- **Verified Baseline on `feature/accountability` (`abb15b7`, 2026-12-13):**
+- **Verified Baseline on `main` (`2026-12-15`):**
   - `npm run lint`: **0 errors, 0 warnings**
   - `npm run typecheck`: **0 errors**
-  - `npm test`: **28 test files, 81 tests passed**, 0 stderr warnings
-  - `npm run build`: **0 warnings** (`index` chunk `304.85 kB` / `90.84 kB` gzip; PWA precache `72` entries)
-  - `npm run security:audit`: **PASSED** (`86` source files, `67` bundle files)
+  - `npm test`: **29 test files, 88 tests passed**, 0 stderr warnings
+  - `npm run build`: **0 warnings** (`index` chunk `304.95 kB` / `90.88 kB` gzip; PWA precache `73` entries)
+  - `npm run security:audit`: **PASSED** (`88` source files, `68` bundle files)
+  - `npm run security:secrets`: **PASSED** (`--all`, `156` items checked; enforced via `.githooks/` pre-commit & pre-push)
+  - `npm run verify:rls`: **PASSED** against live Supabase (`ALL LIVE RLS, STORAGE & ACCOUNTABILITY PHASE 1-6 ISOLATION CHECKS PASSED!`)
   - `npm audit --omit=dev`: **1 high** (`zod <4.6.6` `GHSA-mrhx-c7xc-m3w5`, requires breaking v4 upgrade — handle in post-launch PR)
-  - Playwright E2E ([`e2e/borrow-cycle.spec.ts`](e2e/borrow-cycle.spec.ts)): 7 test scenarios x 2 browsers (`Desktop Chrome` + `Pixel 7`) = **14 test runs** (last verified **8/8** on `9be439e` before Phase 4 added 3 new scenarios; re-run `npm run test:e2e` on `feature/accountability` cleanly!).
+  - Playwright E2E ([`e2e/borrow-cycle.spec.ts`](e2e/borrow-cycle.spec.ts)): **14/14 scenarios** (`chromium-desktop` 7/7 + `chromium-mobile` 7/7, mocked Supabase routes; note `vite` preview teardown can linger on Windows)
 
 ---
 
-## 4. Exact Pending Work Queue (Execute in Sequence)
+## 4. Exact Pending Work Queue (Only Phase 9 Remains)
 
-### Step A — Live Supabase Catch-Up & Verify E2E (User + AI Check)
-1. **Live Supabase SQL Editor:** Apply all migrations in exact numeric order (`0001` → `0020`, ending with `0020_advisor_cleanup_and_policy_consolidations.sql`) + `supabase/seed/0001_campus_config.sql`, then update Supabase **Authentication -> URL Configuration** with `https://pu-padosi.vercel.app` & `https://pu-padosi.vercel.app/**`.
-2. Re-run `npm run verify:rls` (expects all checks passing once `0014` is applied on live Supabase) and check **Supabase Security Advisor & Performance Advisor**.
+### Step A — Live Supabase Catch-Up & Verification (COMPLETED)
+- Applied `0001`–`0020` + `supabase/seed/0001_campus_config.sql` in Supabase SQL Editor (`0001` made re-run safe via guarded `public_profiles` creation).
+- Verified `npm run verify:rls` passing end-to-end against live Supabase; Supabase Security Advisor at `0` errors / `0` anon `0028` warnings (only 42 intentional `authenticated` `SECURITY DEFINER` RPC/RLS helpers + 1 optional Dashboard `auth_leaked_password_protection` toggle).
 
 ### Step B — Accountability Phase 5 (COMPLETED)
 - Implemented in `supabase/migrations/0017_accountability_phase5_karma_stakes.sql`, `src/lib/karma.ts`, `src/pages/ItemDetailPage.tsx`, `src/pages/LoanDetailPage.tsx`, and tests (`karma.test.ts`, `ItemDetailPage.test.tsx`, `rls_isolation_test.sql`, `e2e/borrow-cycle.spec.ts`).
