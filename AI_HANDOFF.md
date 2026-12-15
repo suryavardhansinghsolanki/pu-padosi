@@ -163,6 +163,7 @@
 ---
 
 ## 5. Supporting Reference Docs Index
+- [`NEW_LAPTOP_SETUP.md`](NEW_LAPTOP_SETUP.md) — New laptop setup, `.env.local` transfer checklist, commands & Phase 9 resume prompt
 - [`docs/PROGRESS.md`](docs/PROGRESS.md) — Phase-by-phase build log
 - [`docs/ACCOUNTABILITY_DESIGN.md`](docs/ACCOUNTABILITY_DESIGN.md) — Detailed specs & approved decisions for Accountability Phases 1–7
 - [`docs/PRE_DEPLOY_AUDIT_HANDOFF.md`](docs/PRE_DEPLOY_AUDIT_HANDOFF.md) — Detailed audit report, Web Vitals & `0014` notes

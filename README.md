@@ -66,7 +66,7 @@ See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the data model and securi
 
 ## Project status
 
-Core Phases 0–8, Pre-Deploy Security & Performance Audit (`0014`, `0019`, `0020`), and Accountability Phases 1–7 (`0012`–`0018`) are complete and merged into `main` (`https://pu-padosi.vercel.app/`). Pending operator steps are applying any unapplied Supabase migrations in order (`0001`–`0020` on a fresh database, or missing files in numeric order + `supabase/seed/0001_campus_config.sql`), running `npm run verify:rls`, and linking the custom `.com` domain (`pupadosi.com`) once registered. See [AI_HANDOFF.md](./AI_HANDOFF.md), [docs/PROGRESS.md](./docs/PROGRESS.md), and [docs/PRE_DEPLOY_AUDIT_HANDOFF.md](./docs/PRE_DEPLOY_AUDIT_HANDOFF.md).
+Core Phases 0–8, Pre-Deploy Security & Performance Audit (`0014`, `0019`, `0020`), and Accountability Phases 1–7 (`0012`–`0018`) are complete and merged into `main` (`https://pu-padosi.vercel.app/`). Pending operator steps are linking the custom `.com` domain (`pupadosi.com`) and Resend SPF/DKIM DNS (`Phase 9`). Switching to another laptop? Start with [NEW_LAPTOP_SETUP.md](./NEW_LAPTOP_SETUP.md). Also see [AI_HANDOFF.md](./AI_HANDOFF.md), [docs/PROGRESS.md](./docs/PROGRESS.md), and [docs/PRE_DEPLOY_AUDIT_HANDOFF.md](./docs/PRE_DEPLOY_AUDIT_HANDOFF.md).
 
 ## Run locally
 
